@@ -10,9 +10,15 @@ const projectTitle = "Wembly Field Forces"
 // Run the original script through the invoking package manager, preserving argument quoting.
 const packageManager = process.env.npm_execpath
 if (!packageManager) throw new Error('Run sharing through the package.json build script')
-// A nested npm invocation can inherit the outer pnpm user agent.
+// A nested npm invocation can inherit the outer pnpm user agent. On Windows,
+// npm_execpath may point directly at pnpm.exe; do not ask Node to parse a binary.
 const npm = ['npm', 'npm-cli.js', 'npm.js'].includes(basename(packageManager))
-const result = spawnSync(process.execPath, [packageManager, 'run', "manus:build-source", ...(npm ? ['--'] : []), ...process.argv.slice(2)], { stdio: 'inherit' })
+const directExecutable = /\.(?:exe|cmd|bat)$/i.test(packageManager)
+const command = directExecutable ? packageManager : process.execPath
+const commandArgs = directExecutable
+  ? ['run', "manus:build-source", ...(npm ? ['--'] : []), ...process.argv.slice(2)]
+  : [packageManager, 'run', "manus:build-source", ...(npm ? ['--'] : []), ...process.argv.slice(2)]
+const result = spawnSync(command, commandArgs, { stdio: 'inherit', windowsHide: true })
 if (result.error) throw result.error
 if (result.status !== 0) process.exit(result.status ?? 1)
 try {
