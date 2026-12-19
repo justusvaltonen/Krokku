@@ -1,70 +1,68 @@
-/**
- * Fixed-step simulation loop with interpolated rendering.
- *
- * Gameplay and physics advance in constant `stepSeconds` increments so behaviour is identical on
- * 30 Hz phones and 144 Hz monitors. Rendering happens once per animation frame and receives the
- * interpolation factor `alpha` (0..1) between the previous and current simulation state.
- */
-export type LoopCallbacks = {
-  /** Advance simulation by exactly one fixed step. */
-  step: (stepSeconds: number) => void
-  /** Draw the current frame; `alpha` blends the last two simulation states. `frameSeconds` is wall time. */
-  render: (alpha: number, frameSeconds: number) => void
+/** Fixed-timestep game loop with background-time capping and safe error handling. */
+
+const STEP = 1 / 60
+const MAX_FRAME_TIME = 0.25
+const EPSILON = 1e-9
+
+export type GameLoopHooks = {
+  /** Advance simulation by one fixed step (seconds). */
+  step: (dt: number) => void
+  /** Draw the frame. `alpha` is the interpolation factor (0..1, forced to 1 while paused). */
+  render: (alpha: number, delta: number) => void
 }
 
 export class GameLoop {
-  readonly stepSeconds: number
-  private accumulator = 0
-  private last = 0
-  private handle = 0
-  private running = false
-  /** Simulation is paused (menus); rendering continues so UI and backgrounds stay alive. */
   paused = false
-  /** Guards against the "spiral of death" after a tab was hidden or the device stalled. */
-  private readonly maxFrameSeconds = 0.25
+  private running = false
+  private rafId: number | null = null
+  private last = 0
+  private accumulator = 0
 
-  constructor(private readonly callbacks: LoopCallbacks, stepHz = 60) {
-    this.stepSeconds = 1 / stepHz
-  }
+  constructor(private readonly hooks: GameLoopHooks) {}
 
+  /** Start the loop. Idempotent: calling it while running does not double-schedule. */
   start(): void {
     if (this.running) return
     this.running = true
-    this.last = performance.now()
-    const frame = (now: number) => {
-      if (!this.running) return
-      // Keep the loop alive if a callback throws. Scheduling first also lets a
-      // callback's stop() cancel the successor without leaving a second loop.
-      this.handle = requestAnimationFrame(frame)
-      const frameSeconds = Math.min((now - this.last) / 1000, this.maxFrameSeconds)
-      this.last = now
-      try {
-        if (!this.paused) {
-          this.accumulator += frameSeconds
-          while (this.accumulator >= this.stepSeconds) {
-            this.callbacks.step(this.stepSeconds)
-            this.accumulator -= this.stepSeconds
-          }
-        }
-        this.callbacks.render(this.paused ? 1 : this.accumulator / this.stepSeconds, frameSeconds)
-      } catch (error) {
-        // Failed updates may have partially advanced gameplay. Do not replay
-        // their accumulated time, and keep the original error observable.
-        this.resetAccumulator()
-        throw error
-      }
-    }
-    this.handle = requestAnimationFrame(frame)
+    this.last = 0
+    this.accumulator = 0
+    this.schedule()
   }
 
   stop(): void {
     this.running = false
-    cancelAnimationFrame(this.handle)
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId)
+    this.rafId = null
   }
 
-  /** Drop pending simulation time, e.g. when resuming from pause so the world does not jump. */
-  resetAccumulator(): void {
-    this.accumulator = 0
-    this.last = performance.now()
+  private schedule(): void {
+    this.rafId = requestAnimationFrame(this.frame)
+  }
+
+  private frame = (now: number): void => {
+    this.rafId = null
+    const delta = Math.max(0, Math.min(MAX_FRAME_TIME, (now - this.last) / 1000))
+    this.last = now
+    try {
+      if (!this.paused) {
+        this.accumulator += delta
+        while (this.accumulator >= STEP - EPSILON) {
+          try {
+            this.hooks.step(STEP)
+          } catch (error) {
+            // Discard the failed frame's time so a throwing step does not accumulate
+            // a backlog, then surface the error to the caller.
+            this.accumulator = 0
+            throw error
+          }
+          this.accumulator -= STEP
+        }
+      }
+    } finally {
+      // Keep exactly one frame scheduled regardless of a step/render error.
+      if (this.running) this.schedule()
+    }
+    const alpha = this.paused ? 1 : Math.min(1, this.accumulator / STEP)
+    this.hooks.render(alpha, delta)
   }
 }

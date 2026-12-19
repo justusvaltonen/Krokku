@@ -1,0 +1,31 @@
+Continue the existing Wembly Level Editor task with this validation and feature batch, preserving all previous tree, path-validation, wrestling, and full-club work.
+
+A. Test the validation check with an intentionally blocked course
+- Create a deterministic test fixture/course layout where tree objects fully block every viable path from the Wembly start/pentagram through the ordered gates to the finish hole/stick.
+- Run the editor validation against that fixture and verify it reports a clear blocked-course error, including the blocking object IDs/types and affected route segment.
+- Verify the editor does not allow playable Test Play/publish of the blocked layout, but still allows editing, moving, deleting, and revalidation.
+- Move/delete one blocking tree and verify the same fixture becomes valid when a route opens. Include the result in automated tests and, if browser smoke is available, a visible editor validation-state check.
+
+B. Run the Ukko/Garden Hippy simulation near Big Tree
+- Create a deterministic Test Play fixture placing Ukko and Garden Hippy near an immovable `big-tree`, with the big tree used as a fixed spatial landmark and collision object.
+- Run both trigger variants: both as players, and Garden Hippy watering nearby grass/plants. Inject random rolls to force trigger and no-trigger outcomes.
+- Verify the wrestling event is non-graphic and long-running by default, disqualifies Ukko and Garden Hippy only for the current round, leaves the big tree unchanged, and lets eligible other players continue unless at least 70% of eligible other players vote to wait.
+- Verify wrestler self-votes are excluded from the denominator and the next round resets their disqualification. Show the event, disqualification state, Big Tree landmark, vote count, and outcome in Test Play/editor state. Add deterministic automated tests and run the simulation once during validation.
+
+C. Add player profile login and cloud save synchronization
+- Reuse the project’s canonical Manus OAuth/session-cookie approach rather than inventing email/password authentication.
+- Add logged-out local editing/play with a clear Login/Sync control, then authenticated cloud synchronization for player profile, editor course drafts, Wembly progress, character selection, hitting-style selection, and game records across devices.
+- Use server-owned identity and ownership checks; do not trust client player IDs, record IDs, currency, or progress totals. Use additive deterministic migrations, optimistic revisions/conflict handling, authenticated API routes, logout, and an unauthenticated health endpoint.
+- Preserve the no-real-money constraint. Validate OAuth redirect/state/session failure paths, unauthenticated rejection, ownership isolation, sync conflict behavior, local health, typecheck, tests, build, and Preview behavior. Do not require an interactive provider login in the automated run; document that boundary if applicable.
+
+D. Add illustrated hitting styles
+Add a typed hitting-style registry, selection/preview UI, and full active-player club animation for:
+1. `one-hand` — one-handed swing.
+2. `between-legs` — between-the-legs swing.
+3. `between-legs-reversed` — reversed between-the-legs swing.
+4. `golf-putt` — low two-handed golf putting motion.
+5. `whipping` — exaggerated whipping motion with bounded, readable animation.
+
+Each style must have an illustrated/placeholder pose and a readable label, use the active player’s face/name and unique color-coded club identifiers, and remain visually non-graphic. The full club (shaft, grip, and head) must stay visible while the active player aims/charges/swings; non-active clubs remain stowed/hidden. Keep style-specific physics bounded and deterministic: style selection must not bypass tree collisions, jump-clearance rules, gate rules, or server-owned progress. Add tests for registry completeness, reversed-style identity, preview selection, color propagation, and shot-rule compatibility.
+
+Run typecheck, the complete test suite, production build, editor/browser smoke if available, and save a canonical checkpoint. Report the intentionally blocked-course result, wrestling simulation result, cloud-login/sync status, hitting-style files, changed files, and updated Preview/editor URL. Keep placeholder geometry/art and minimal cost; do not create another task.

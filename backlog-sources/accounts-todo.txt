@@ -1,0 +1,48 @@
+Wembly Accounts and Character Loop
+
+TODO
+
+  Enable the project server and managed MySQL capabilities for account-backed
+  persistence.
+  Use Manus OAuth for login; do not build a separate email/password provider.
+  Set and validate the exact webdev_app_session cookie with JWT validation, project app
+  ID validation, expiry checks, and public Preview-compatible SameSite=None; Secure
+  attributes.
+  Bind OAuth state to a short-lived single-use browser nonce and redirect callbacks only
+  to a fixed in-application path through the canonical auth starter.
+  Create owned player records that persist profile information, progress, wallet/inventory
+  state, and revisions across devices.
+  Create owned game records for completed, abandoned, and interrupted matches;
+  record IDs are generated server-side and ownership comes from the authenticated user.
+  Add authenticated API routes for session, profile, progress, game records, and logout;
+  reject unauthenticated and cross-player access.
+  Add Three.js account UI for login, logged-out local play, sync status, and account data
+  loading.
+  Add additive deterministic database migrations and an unauthenticated health
+  endpoint.
+  Verify TypeScript, unit tests, migration behavior, local health, proxy behavior, JWT
+  session validation, ownership-derived writes, revision conflicts, and production build.
+  Complete a real provider login in the user's browser; the implementation is ready for
+  the Manus OAuth callback, but this environment did not take over an interactive
+  account login.
+
+Character loop
+
+  Keep a canonical note of exactly five current playable character identities: Generic
+  Croquet Player, REST-API, CrazyJew666, Ukko, and Garden Hippy. Keep BearB, Tsihh,
+Barrel, ExtraTC, Keinonen, Spede, and CheapBeer listed as planned fictional resources,
+not characters.
+Integrate Ukko's bounded grass-dependent RNG boost: higher grass increases his
+chance of favorable events; minimum grass and playing outside the grassy area apply
+negative RNG modifiers.
+Integrate Ukko's personal earned-currency multiplier; it is greater than the baseline
+on normal grass and is reduced under minimum/off-grass penalties.
+Integrate the rare, non-graphic Ukko/Garden Hippy wrestling event: both are
+disqualified from that round; the event is nearly endless by default; other players can
+pause the group only when at least 70% vote to wait, excluding the wrestlers from the
+denominator.
+Keep the character rules deterministic and authoritative-ready, with pure modules and
+tests separate from Three.js rendering.
+Add final character portraits and bespoke character art later; current identities are
+mechanics/roster entries only.
+

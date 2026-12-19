@@ -1,284 +1,1228 @@
 import * as THREE from 'three'
-import type { Audio } from '../engine/audio'
-import type { Input } from '../engine/input'
-import { Physics, RAPIER } from '../engine/physics'
-import type { Renderer } from '../engine/renderer'
-import type { Quality } from '../engine/save'
-import { FollowCamera } from './camera'
-import { Collectibles } from './collectibles'
-import { CONFIG } from './config'
-import { tuning } from './tuning'
-import { Drones } from './drones'
-import { Effects } from './fx'
-import { Player, type PlayerEvent } from './player'
-import { collect, createRun, damage, tick, type RunState } from './rules'
-import { World } from './world'
+import { GameLoop } from '../engine/loop'
+import { CameraRig } from '../engine/camera'
+import {
+  CONFIG,
+  GRASS_LEVELS,
+  TAMPER,
+  WOBBLE_MODES,
+  clampTamper,
+  grassFriction,
+  launchAngleRad,
+  tamperSpread,
+  wobbleBase,
+} from './config'
+import type { GrassLevel, WobbleMode } from './config'
+import { computeLaunch } from './shotLaunch'
+import {
+  createBall,
+  createCharacter,
+  createGate,
+  createGround,
+  createNextGateMarker,
+  createObjectMesh,
+  createPentagram,
+  createStick,
+  makeMaterial,
+  makeTextSprite,
+  objectRadius,
+} from './render'
+import {
+  STRIKER_APPROACH_SPEED,
+  previewSpeed,
+  strikerPosition,
+  trajectoryPoints,
+} from './aim'
+import {
+  DEFAULT_HITTING_STYLE,
+  HITTING_STYLE_IDS,
+  hittingStyle,
+  nextHittingStyle,
+  styleChargeWindup,
+  styleHand,
+  styleLateralRoll,
+  styleStance,
+  styleSwingRotation,
+  styleTiming,
+} from './hittingStyles'
+import type { HittingStyle } from './hittingStyles'
+import { FINISH_NORM, START_NORM, gatesInOrder, groundY, toWorld } from './world'
+import type { WemblyCourse } from './world'
+import { OBJECT_SPECS } from './objectTypes'
+import { resolveObstacle } from './collide'
+import { ROSTER, clubIdentity, isClubShown } from './club'
+import type { ClubIdentity } from './club'
+import {
+  WRESTLING,
+  advanceRound,
+  blocksPlay,
+  describeWrestling,
+  eligibleOthersFromRoster,
+  isDisqualified,
+  isWrestler,
+  nearBigTree,
+  startWrestling,
+  wrestlerNames,
+  wrestlingTriggers,
+} from './wrestling'
+import type { WrestlingEvent, WrestlingVariant } from './wrestling'
 
-export type Mode = 'attract' | 'playing' | 'paused' | 'ended'
-export type Hint = 'move' | 'look' | 'jump' | 'dash' | 'cores'
-export type Compass = { angle: number; distance: number; rise: number }
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 
-export type GameHooks = {
-  popup(text: string, screen: { x: number; y: number }, kind: 'score' | 'hurt'): void
-  hurt(): void
-  hint(hint: Hint | null): void
-  /** The first-run tutorial reached its last step. */
-  tutorialDone(): void
-  end(run: RunState): void
+/** Structured game events pushed to subscribers (account progress sync). */
+export interface GameEvent {
+  type: 'settle' | 'win' | 'restart'
+  turns: number
+  gatesCleared: number
+  gatesTotal: number
+  won: boolean
+  style: string
 }
 
-/**
- * One playable scene: owns world, physics, player, camera, enemies and the run rules, and
- * translates simulation events into audio, particles and UI hooks. `main.ts` drives it from the
- * fixed-step loop; the UI never reaches inside.
- */
-export class Game {
-  mode: Mode = 'attract'
-  run: RunState
-  reducedMotion = false
-  private readonly physics: Physics
-  private readonly world: World
-  private readonly player: Player
-  private readonly cam: FollowCamera
-  private readonly cores: Collectibles
-  private readonly drones: Drones
-  private readonly fx = new Effects()
-  private simTime = 0
-  private time = 0
-  private tutorial: Hint | null = null
-  private tutorialStart = new THREE.Vector3()
-  private readonly down = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })
+type RuntimeGate = {
+  id: string
+  label: string
+  width: number
+  center: THREE.Vector3
+  passed: boolean
+  material: THREE.MeshStandardMaterial
+}
 
-  constructor(
-    private readonly renderer: Renderer,
-    private readonly input: Input,
-    private readonly audio: Audio,
-    private readonly hooks: GameHooks,
-  ) {
-    this.physics = new Physics(CONFIG.player.gravity)
-    this.world = new World(this.physics, renderer.shadowMapSize)
-    this.player = new Player(this.physics, this.world.spawn, this.world.movers)
-    this.cam = new FollowCamera(this.physics, this.player.collider)
-    this.cores = new Collectibles(this.world.coreSpots)
-    this.drones = new Drones(this.physics, this.world.droneRoutes)
-    this.world.scene.add(this.player.root, this.player.shadowMesh, this.cores.group, this.drones.group, this.fx.mesh)
-    this.run = createRun(this.cores.total)
-    this.cam.reset(this.world.spawn, 0.6)
+type RuntimeObstacle = {
+  id: string
+  kind: string
+  position: THREE.Vector3
+  radius: number
+  mesh: THREE.Group
+  sacred: boolean
+  movable: boolean
+  moved: boolean
+  /** Jump-clearance threshold in metres (from serialized properties), or null. */
+  clearance: number | null
+}
+
+export class WemblyGame {
+  private readonly scene = new THREE.Scene()
+  private readonly camera = new THREE.PerspectiveCamera(52, 1, 0.1, 400)
+  private readonly renderer: THREE.WebGLRenderer
+  private readonly loop: GameLoop
+  private readonly course: WemblyCourse
+
+  private ball!: THREE.Mesh
+  private character!: THREE.Group
+  private mallet: THREE.Group | null = null
+  /** Identity (colours + name) of the player whose club is out on the course. */
+  private identity: ClubIdentity = clubIdentity()
+  /** Non-active roster members waiting behind the start, clubs stowed. */
+  private readonly rosterActors: THREE.Group[] = []
+  private readonly aimLine: THREE.Line
+  private readonly aimArrow: THREE.Mesh
+  private readonly vectorGroup = new THREE.Group()
+  private readonly launchLine: THREE.Line
+  private readonly launchArrow: THREE.Mesh
+  private readonly trajectoryLine: THREE.Line
+  private elevLabel: THREE.Sprite | null = null
+  private elevLabelDeg = -999
+  private readonly gates: RuntimeGate[] = []
+  private readonly obstacles: RuntimeObstacle[] = []
+  /** Immovable big-tree landmark used by the wrestling event (B8). */
+  private bigTree: RuntimeObstacle | null = null
+  private readonly start = new THREE.Vector3()
+  private readonly finish = new THREE.Vector3()
+
+  private readonly status = $('status')
+  private readonly turnsEl = $('turns')
+  private readonly gateEl = $('gate')
+  private readonly grassEl = $('grass')
+  private readonly wobbleEl = $('wobble')
+  private readonly angleEl = $('angle')
+  private readonly heightEl = $('height')
+  private readonly powerFill = $('power-fill')
+  private readonly tamperFill = $('tamper-fill')
+  private readonly tamperCount = $('tamper-count')
+  private readonly eventEl = $('event')
+  private readonly luckModal = $('luck-modal')
+  private readonly luckChanceEl = $('luck-chance')
+  private readonly d20El = $('d20')
+  private readonly d100El = $('d100')
+  private readonly resultEl = $('luck-result')
+  private readonly launchEl = $('launch')
+  private readonly vectorsBtn = $('vectors-toggle')
+  private readonly nameplate = $('nameplate')
+  private readonly playerNameEl = $('player-name')
+  private readonly portraitEl = $('portrait')
+  private readonly wrestlingEl = $('wrestling')
+  private readonly wrestlingVariantEl = $('wrestling-variant')
+  private readonly wrestlingDqEl = $('wrestling-dq')
+  private readonly wrestlingVoteEl = $('wrestling-vote')
+  private readonly wrestlingRoundEl = $('wrestling-round')
+  private readonly wrestlingOutcomeEl = $('wrestling-outcome')
+  private readonly styleNameEl = $('style-name')
+  private readonly styleHintEl = $('style-hint')
+  private readonly stylePoseEl = $('style-pose')
+  private readonly stylePreview = $('style-preview')
+  private readonly styleBtn = $('style-cycle')
+
+  private velocity = new THREE.Vector3()
+  private angle = 0.35
+  private handleHeight = 0.2
+  private power = 0
+  private charging = false
+  private shotInMotion = false
+  private striking = false
+  private strikeTime = 0
+  private lastWindup = 0
+  private pendingVelocity: THREE.Vector3 | null = null
+  private pendingNote = ''
+  private vectorsOn = true
+  private turns = 0
+  private currentGate = 0
+  private grass: GrassLevel = 'High'
+  private wobbleMode: WobbleMode = 'Tipsy'
+  private wobble = wobbleBase.Tipsy
+  private skillshotArmed = false
+  private readonly rig = new CameraRig()
+  private nextMarker!: { group: THREE.Group; cone: THREE.Mesh; label: THREE.Sprite }
+  private defaultCamDistance = 40
+  private tamper = 0
+  private camDragging = false
+  private camDragMode: 'orbit' | 'strafe' = 'orbit'
+  private readonly lastPointer = new THREE.Vector2()
+  private won = false
+
+  /** Observer hook for the account/sync layer — see src/account.ts. */
+  private readonly gameEventListeners = new Set<(event: GameEvent) => void>()
+
+  /** Subscribe to structured game events (settle/win/restart). Returns unsubscribe. */
+  onGameEvent(listener: (event: GameEvent) => void): () => void {
+    this.gameEventListeners.add(listener)
+    return () => {
+      this.gameEventListeners.delete(listener)
+    }
   }
 
-  get camera(): THREE.PerspectiveCamera {
-    return this.cam.camera
+  private emitGameEvent(type: GameEvent['type']): void {
+    const snapshot: GameEvent = {
+      type,
+      turns: this.turns,
+      gatesCleared: this.currentGate,
+      gatesTotal: this.gates.length,
+      won: this.won,
+      style: this.style.id,
+    }
+    for (const listener of this.gameEventListeners) listener(snapshot)
+  }
+  private shotElapsed = 0
+  /** Selected hitting style (B10); pure data drives pose, swing and modifiers. */
+  private style: HittingStyle = hittingStyle(DEFAULT_HITTING_STYLE)
+  /** Per-strike timing captured at release so a mid-swing style switch can't glitch. */
+  private strikeDuration = styleTiming(hittingStyle(DEFAULT_HITTING_STYLE)).duration
+  private strikeContactDelay = styleTiming(hittingStyle(DEFAULT_HITTING_STYLE)).contactDelay
+  /** Wrestling-at-the-Big-Tree event (B8); null when no event runs. */
+  private wrestling: WrestlingEvent | null = null
+  /** Current round number (starts at 1; ticks when a shot settles). */
+  private round = 1
+  /** Seconds the current blocked (waiting/DQ) round has been parked. */
+  private blockedWait = 0
+  private landmark: THREE.Sprite | null = null
+  private readonly wrestlerDqMarks = new Map<string, THREE.Sprite>()
+
+  constructor(canvas: HTMLCanvasElement, course: WemblyCourse) {
+    this.course = course
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer.shadowMap.enabled = true
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.15
+    this.scene.background = new THREE.Color(0xd7a26e)
+
+    this.setupLighting()
+    this.setupLevel()
+    this.nextMarker = createNextGateMarker(this.scene)
+    this.defaultCamDistance = this.course.bounds.width * 0.42
+    this.rig.reset(this.defaultCamDistance)
+
+    const aimMaterial = new THREE.LineBasicMaterial({ color: 0xfff0a3, transparent: true, opacity: 0.78 })
+    this.aimLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), aimMaterial)
+    this.scene.add(this.aimLine)
+    this.aimArrow = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.42, 8), makeMaterial(0xfff0a3))
+    this.scene.add(this.aimArrow)
+
+    // Elevation-vector overlay: launch vector (mint) + ballistic preview arc (dashed)
+    // + a degree label. Toggled with V / the HUD button.
+    this.launchLine = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+      new THREE.LineBasicMaterial({ color: 0x8be8af, transparent: true, opacity: 0.95 }),
+    )
+    this.vectorGroup.add(this.launchLine)
+    this.launchArrow = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.5, 10), makeMaterial(0x8be8af))
+    this.vectorGroup.add(this.launchArrow)
+    // Pre-size the trajectory buffer to the arc's max point count (steps + 1) so
+    // per-frame setFromPoints reuses it instead of warning about a 2-point buffer.
+    const trajectoryCapacity = 35
+    const trajectoryPoints0 = Array.from({ length: trajectoryCapacity }, () => new THREE.Vector3())
+    this.trajectoryLine = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(trajectoryPoints0),
+      new THREE.LineDashedMaterial({ color: 0xfff0a3, transparent: true, opacity: 0.6, dashSize: 0.34, gapSize: 0.24 }),
+    )
+    this.vectorGroup.add(this.trajectoryLine)
+    this.scene.add(this.vectorGroup)
+
+    this.addInput()
+    this.resize()
+    window.addEventListener('resize', () => this.resize())
+
+    this.loop = new GameLoop({ step: step => this.step(step), render: (_alpha, delta) => this.renderFrame(delta) })
+    this.event('Wembly is ready. Find the line, then take the shot.')
+    this.loop.start()
+    // Debug handle for browser smoke tests (read-only snapshots via debugState).
+    ;(window as unknown as { __wembly?: WemblyGame }).__wembly = this
   }
 
-  /** Begin (or restart) a run. `tutorial` shows first-time control hints. */
-  start(tutorial: boolean): void {
-    tuning.activate('run')
-    this.cores.reset()
-    this.fx.clear()
-    this.player.teleport(this.world.spawn)
-    this.player.facing = 0
-    this.cam.pitch = 0.42
-    this.cam.reset(this.world.spawn, 0)
-    this.run = { ...createRun(this.cores.total), unranked: tuning.unranked }
-    this.mode = 'playing'
-    this.input.endFrame()
-    this.input.takeLook()
-    this.tutorial = tutorial ? 'move' : null
-    this.tutorialStart.copy(this.world.spawn)
-    this.hooks.hint(this.tutorial)
+  private setupLighting(): void {
+    this.scene.add(new THREE.HemisphereLight(0xffe6bb, 0x385447, 2.2))
+    const sun = new THREE.DirectionalLight(0xfff2cf, 3.2)
+    sun.position.set(-20, 45, 25)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(1024, 1024)
+    this.scene.add(sun)
   }
 
-  pause(): void {
-    if (this.mode === 'playing') this.mode = 'paused'
+  private setupLevel(): void {
+    const { course } = this
+    createGround(this.scene, course)
+
+    const startWorld = toWorld(START_NORM.x, START_NORM.z, course)
+    const finishWorld = toWorld(FINISH_NORM.x, FINISH_NORM.z, course)
+    this.start.set(startWorld.x, 0, startWorld.z)
+    this.finish.set(finishWorld.x, 0, finishWorld.z)
+    createPentagram(this.scene, this.start.x, this.start.z, course)
+    createStick(this.scene, this.finish.x, this.finish.z, 'FINISH STICK', course)
+
+    for (const gateObj of gatesInOrder(course)) {
+      const group = createGate(this.scene, gateObj, course)
+      const width = ((gateObj.properties.width as number) || 3.2) * (gateObj.transform.scale || 1)
+      this.gates.push({
+        id: gateObj.id,
+        label: gateObj.label,
+        width,
+        center: new THREE.Vector3(group.position.x, 0, group.position.z),
+        passed: false,
+        material: group.userData.material as THREE.MeshStandardMaterial,
+      })
+    }
+
+    for (const obj of course.objects) {
+      if (obj.type === 'gate' || obj.type === 'slope-zone') continue
+      const mesh = createObjectMesh(this.scene, obj, course)
+      if (!mesh) continue
+      const spec = OBJECT_SPECS[obj.type]
+      const rawClearance = obj.properties.jumpClearance
+      this.obstacles.push({
+        id: obj.id,
+        kind: obj.type,
+        position: mesh.position.clone(),
+        radius: objectRadius(obj) * (obj.transform.scale || 1),
+        mesh,
+        sacred: spec.sacred || obj.properties.sacred === true,
+        movable: spec.movable,
+        moved: false,
+        clearance:
+          spec.jumpable && typeof rawClearance === 'number' && Number.isFinite(rawClearance) && rawClearance > 0
+            ? rawClearance * (obj.transform.scale || 1)
+            : null,
+      })
+    }
+    this.bigTree = this.obstacles.find(o => o.kind === 'big-tree') ?? null
+
+    // The active player carries the full, colour-coded club; every other
+    // roster member waits behind the start with their club stowed (B5).
+    this.identity = clubIdentity()
+    this.character = createCharacter(this.scene, this.start.x - 1.2, this.start.z + 0.4, course, this.identity)
+    this.mallet = (this.character.userData.mallet as THREE.Group) ?? null
+    this.applyStylePose()
+    this.wireNameplate()
+    const bench = { x: this.start.x - 3.6, z: this.start.z + 2.4 }
+    for (const player of ROSTER) {
+      if (isClubShown(player.id, this.identity.playerId)) continue
+      const slot = this.rosterActors.length
+      const px = bench.x - (slot % 2) * 1.4
+      const pz = bench.z + Math.floor(slot / 2) * 1.7
+      const actor = createCharacter(this.scene, px, pz, course, clubIdentity(player.id))
+      actor.userData.setClubVisible(false)
+      // Face the course so the group reads as players waiting their turn.
+      actor.rotation.y = Math.atan2(this.start.x - px, this.start.z - pz)
+      this.rosterActors.push(actor)
+    }
+    // DQ markers over the wrestlers' bench actors (B8): visible while the
+    // current round disqualifies them.
+    for (const actor of this.rosterActors) {
+      const id = actor.userData.playerId as string
+      if (!isWrestler(id)) continue
+      const mark = makeTextSprite('DQ', '#ff9a90')
+      mark.scale.set(1.05, 0.3, 1)
+      mark.position.y = 2.45
+      mark.visible = false
+      actor.add(mark)
+      this.wrestlerDqMarks.set(id, mark)
+    }
+    this.ball = createBall(this.scene, this.start.x, this.start.z, CONFIG.player.ballRadius, course)
+    this.resetBall()
+    // Place the striker beside the ball immediately so the opening frame reads right.
+    const stand0 = strikerPosition(this.ball.position.x, this.ball.position.z, this.angle, styleStance(this.style))
+    this.character.position.set(stand0.x, groundY(stand0.x, stand0.z, course), stand0.z)
+    this.character.rotation.y = this.angle
   }
 
-  resume(): void {
-    if (this.mode !== 'paused') return
-    this.mode = 'playing'
-    this.input.endFrame()
-    this.input.takeLook()
+  /** Nameplate shows the active player's name + portrait in their club colour. */
+  private wireNameplate(): void {
+    this.playerNameEl.textContent = this.identity.playerName
+    this.portraitEl.textContent = this.identity.initial
+    this.nameplate.style.setProperty('--player', this.identity.cssColor)
+    this.nameplate.title = `Club colours: ${this.identity.cssColor}`
+    // The style pose illustration is tinted with the same identity colour (B10).
+    this.stylePreview.style.setProperty('--player', this.identity.cssColor)
   }
 
-  toTitle(): void {
-    this.mode = 'attract'
-    this.hooks.hint(null)
+  /** Read-only snapshot for smoke tests / debugging (B5 club, B8 wrestling). */
+  debugState(): {
+    activePlayerId: string
+    clubShown: boolean
+    clubColors: { grip: number; accent: number; marker: number } | null
+    stowed: { playerId: string; clubShown: boolean }[]
+    round: number
+    bigTree: { id: string; x: number; z: number } | null
+    landmarkVisible: boolean
+    wrestling: {
+      variant: string
+      treeId: string
+      round: number
+      roundsRemaining: number
+      disqualified: string[]
+      vote: { wait: number; continue: number; passed: boolean }
+      eligibleOthers: string[]
+      ended: boolean
+      outcome: string
+      blocksPlay: boolean
+    } | null
+    hittingStyle: { id: string; label: string; speedMul: number; extraSpreadRad: number; mirrored: boolean }
+    ball: { x: number; z: number }
+    aimAngle: number
+    turns: number
+    gates: { cleared: number; total: number }
+    won: boolean
+  } {
+    const club = this.character.userData.club as
+      | { grip: THREE.Mesh; accent: THREE.Mesh; marker: THREE.Mesh }
+      | undefined
+    const w = this.wrestling
+    return {
+      activePlayerId: this.character.userData.playerId as string,
+      clubShown: this.mallet ? this.mallet.visible : false,
+      hittingStyle: {
+        id: this.style.id,
+        label: this.style.label,
+        speedMul: this.style.physics.speedMul,
+        extraSpreadRad: this.style.physics.extraSpreadRad,
+        mirrored: this.style.mirrored,
+      },
+      ball: { x: this.ball.position.x, z: this.ball.position.z },
+      aimAngle: this.angle,
+      turns: this.turns,
+      gates: { cleared: this.currentGate, total: this.gates.length },
+      won: this.won,
+      clubColors: club
+        ? {
+            grip: (club.grip.material as THREE.MeshStandardMaterial).color.getHex(),
+            accent: (club.accent.material as THREE.MeshStandardMaterial).color.getHex(),
+            marker: (club.marker.material as THREE.MeshStandardMaterial).color.getHex(),
+          }
+        : null,
+      stowed: this.rosterActors.map(actor => ({
+        playerId: actor.userData.playerId as string,
+        clubShown: ((actor.userData.mallet as THREE.Group) ?? { visible: false }).visible,
+      })),
+      round: this.round,
+      bigTree: this.bigTree
+        ? { id: this.bigTree.id, x: this.bigTree.mesh.position.x, z: this.bigTree.mesh.position.z }
+        : null,
+      landmarkVisible: this.landmark?.visible ?? false,
+      wrestling: w
+        ? {
+            variant: w.variant,
+            treeId: w.treeId,
+            round: w.round,
+            roundsRemaining: w.roundsRemaining,
+            disqualified: [...w.disqualified],
+            vote: { wait: w.voteWait, continue: w.voteContinue, passed: w.waitPassed },
+            eligibleOthers: [...w.eligibleOthers],
+            ended: w.ended,
+            outcome: w.outcome,
+            blocksPlay: this.isPlayBlocked(),
+          }
+        : null,
+    }
   }
 
-  setQuality(quality: Quality): void {
-    this.renderer.applyQuality(quality)
-    const size = this.renderer.shadowMapSize
-    const shadow = this.world.sun.shadow
-    shadow.map?.dispose()
-    shadow.map = null
-    shadow.mapSize.set(size, size)
-    // Shadow support is compiled into shaders: recompile after toggling shadows at runtime.
-    this.world.scene.traverse(obj => {
-      const material = (obj as THREE.Mesh).material
-      for (const m of Array.isArray(material) ? material : material ? [material] : []) m.needsUpdate = true
+  /** Test hooks (B10): select a hitting style by id through the real code
+   *  path (pose + HUD update), or cycle like the H key does. */
+  readonly debugHittingStyle = {
+    set: (id: string): string => {
+      this.style = hittingStyle(id)
+      this.applyStylePose()
+      this.updateHud()
+      return this.style.id
+    },
+    cycle: (): string => {
+      this.style = nextHittingStyle(this.style.id)
+      this.applyStylePose()
+      this.updateHud()
+      return this.style.id
+    },
+    list: (): string[] => [...HITTING_STYLE_IDS],
+    /** Current mallet pivot in the character frame (mirrored styles flip x). */
+    malletPosition: (): { x: number; y: number; z: number } | null =>
+      this.mallet ? { x: this.mallet.position.x, y: this.mallet.position.y, z: this.mallet.position.z } : null,
+  }
+
+  /** Test hooks (B8): inject the event with forced rolls, then step rounds
+   *  deterministically. `attempt(variant, force)` forces the trigger roll
+   *  (0 = fire, 1 = prove the no-trigger path) through the real code path. */
+  readonly debugWrestling = {
+    attempt: (variant: WrestlingVariant, force: boolean, waitRolls?: number[]): boolean => {
+      if (this.wrestling || !this.bigTree) return false
+      if (!wrestlingTriggers(true, force ? 0 : 1)) return false
+      return this.triggerWrestling(variant, waitRolls)
+    },
+    advanceRound: (): void => {
+      if (!this.wrestling || this.wrestling.ended) return
+      this.round += 1
+      this.wrestling = advanceRound(this.wrestling, this.round)
+      this.afterWrestlingRound()
+    },
+  }
+
+  // --- wrestling at the Big Tree (B8) ----------------------------------------
+
+  /** Whether the current round refuses shots (active player DQ'd or field waits). */
+  private isPlayBlocked(): boolean {
+    return blocksPlay(this.wrestling, this.identity.playerId)
+  }
+
+  private playBlockReason(): string {
+    const w = this.wrestling
+    if (!w || w.ended) return ''
+    if (w.waitPassed) {
+      return `The field waits — ${w.voteWait}/${w.eligibleOthers.length} voted to wait while the wrestling continues.`
+    }
+    if (isDisqualified(w, this.identity.playerId)) {
+      return `${this.identity.playerName} is DISQUALIFIED this round — others may play.`
+    }
+    return ''
+  }
+
+  /** Refuse a shot attempt while the round is blocked (true when refused). */
+  private refuseBlockedShot(): boolean {
+    if (!this.isPlayBlocked()) return false
+    const reason = this.playBlockReason()
+    if (reason) this.event(reason)
+    return true
+  }
+
+  /** After each settled shot: a new round begins — the event ticks, or may fire. */
+  private onShotSettled(): void {
+    this.round += 1
+    if (this.wrestling && !this.wrestling.ended) {
+      this.wrestling = advanceRound(this.wrestling, this.round)
+      this.afterWrestlingRound()
+      return
+    }
+    if (!this.bigTree) return
+    const near = nearBigTree(this.ball.position, this.bigTree.mesh.position)
+    if (!wrestlingTriggers(near, Math.random())) return
+    const variant: WrestlingVariant = isWrestler(this.identity.playerId) ? 'players' : 'watering'
+    this.triggerWrestling(variant)
+  }
+
+  /** Fire the event: both wrestlers DQ'd for this round; eligible others vote. */
+  private triggerWrestling(variant: WrestlingVariant, waitRolls?: number[]): boolean {
+    if (this.wrestling || !this.bigTree) return false
+    const event = startWrestling({
+      variant,
+      treeId: this.bigTree.id,
+      round: this.round,
+      waitRolls: waitRolls ?? eligibleOthersFromRoster().map(() => Math.random()),
     })
+    this.wrestling = event
+    this.blockedWait = 0
+    this.showLandmark()
+    this.renderWrestling()
+    this.event(describeWrestling(event))
+    return true
   }
 
-  step(dt: number): void {
-    this.simTime += dt
-    // Presses are always consumed so a jump pressed in a menu never fires on resume.
-    const jumpPressed = this.input.consume('jump')
-    const dashPressed = this.input.consume('dash')
-    const playing = this.mode === 'playing'
-    const rage = playing && this.run.timeLeft <= CONFIG.drones.rageAt
-
-    this.world.stepMovers(this.simTime)
-    const events: PlayerEvent[] = []
-    if (playing) {
-      this.player.step(
-        dt,
-        {
-          moveX: this.input.move.x,
-          moveY: this.input.move.y,
-          sprint: this.input.held('sprint'),
-          jumpPressed,
-          jumpHeld: this.input.held('jump'),
-          dashPressed,
-        },
-        this.cam.yaw,
-        events,
-      )
-    }
-    this.drones.step(dt, rage)
-    this.physics.step(dt)
-    if (!playing) return
-    this.run.unranked ||= tuning.unranked
-
-    const pos = this.player.position
-    for (const e of events) this.onPlayerEvent(e, pos)
-
-    for (const at of this.cores.collect(pos, CONFIG.player.radius + 0.75)) {
-      const result = collect(this.run)
-      this.run = result.state
-      this.audio.play('pickup')
-      this.fx.burst(at, '#ffd35c', 26, 7)
-      const combo = this.run.combo > 1 ? `  ×${this.run.combo}` : ''
-      this.hooks.popup(`+${result.points}${combo}`, this.project(at), 'score')
-      if (this.tutorial === 'cores') {
-        this.advanceTutorial(null)
-        this.hooks.tutorialDone()
-      }
-    }
-
-    const hitFrom = this.drones.hits(pos, CONFIG.player.radius)[0]
-    if (hitFrom) {
-      const result = damage(this.run)
-      if (result.hurt) {
-        this.run = result.state
-        this.player.knockback(hitFrom)
-        this.onHurt(pos)
-      }
-    }
-
-    if (pos.y < CONFIG.run.killY) {
-      this.run = damage(this.run, true).state
-      this.onHurt(pos)
-      if (this.run.phase === 'playing') {
-        this.player.teleport(this.player.safe)
-        this.cam.reset(this.player.safe)
-      }
-    }
-
-    this.run = tick(this.run, dt)
-    this.updateTutorial(pos)
-    if (this.run.phase !== 'playing') {
-      this.mode = 'ended'
-      this.hooks.hint(null)
-      this.audio.play(this.run.phase === 'won' ? 'win' : 'lose')
-      if (this.run.phase === 'won') this.fx.burst(pos.clone().setY(pos.y + 1), '#7ef9ff', 60, 10)
-      this.hooks.end(this.run)
-    }
-  }
-
-  render(alpha: number, frameSeconds: number): void {
-    this.time += frameSeconds
-    this.physics.sync(alpha)
-    const target = this.player.root.position
-    if (this.mode === 'attract') {
-      // Slow establishing orbit around the archipelago; the title menu sits on the left third.
-      const t = this.time * 0.045 + 0.9
-      const cam = this.cam.camera
-      cam.position.set(Math.sin(t) * 34, 15 + Math.sin(this.time * 0.2) * 1.5, -8 + Math.cos(t) * 34)
-      cam.lookAt(Math.sin(t + 1.9) * 6, 3, -8 + Math.cos(t + 1.9) * 6)
+  /** Shared bookkeeping after the event's round counter advances. */
+  private afterWrestlingRound(): void {
+    const w = this.wrestling
+    if (!w) return
+    if (w.ended) {
+      this.hideLandmark()
+      this.event(w.outcome)
     } else {
-      const look = this.mode === 'playing' ? this.input.takeLook() : { x: 0, y: 0 }
-      if (this.mode === 'playing' && this.tutorial === 'look' && Math.abs(look.x) + Math.abs(look.y) > 0.05) this.advanceTutorial('jump')
-      this.cam.update(target, look, frameSeconds, false, this.reducedMotion)
+      this.event(describeWrestling(w))
     }
-    this.player.animate(frameSeconds, this.time, this.run.invulnerable > 0 && this.mode === 'playing', this.groundBelow(target))
-    this.cores.animate(frameSeconds)
-    this.drones.animate(frameSeconds, this.mode === 'playing' && this.run.timeLeft <= CONFIG.drones.rageAt)
-    this.fx.update(frameSeconds)
-    this.world.update(frameSeconds, target)
-    this.renderer.render(this.world.scene, this.cam.camera)
+    this.renderWrestling()
   }
 
-  /** Direction to the nearest remaining core relative to the camera (HUD compass). */
-  compass(): Compass | null {
-    const pos = this.player.root.position
-    let best: THREE.Vector3 | undefined
-    let bestD = Infinity
-    for (const c of this.cores.remaining()) {
-      const d = c.distanceToSquared(pos)
-      if (d < bestD) {
-        bestD = d
-        best = c
+  /** BIG TREE landmark sprite above the tree while the event runs. */
+  private showLandmark(): void {
+    if (this.landmark || !this.bigTree) return
+    const p = this.bigTree.mesh.position
+    this.landmark = makeTextSprite('BIG TREE', '#ffd35c')
+    this.landmark.scale.set(3.4, 0.85, 1)
+    this.landmark.position.set(p.x, groundY(p.x, p.z, this.course) + 7.4, p.z)
+    this.scene.add(this.landmark)
+  }
+
+  private hideLandmark(): void {
+    if (!this.landmark) return
+    this.landmark.material.map?.dispose()
+    this.landmark.material.dispose()
+    this.landmark.removeFromParent()
+    this.landmark = null
+  }
+
+  /** Banner + visible DQ state (nameplate chip, bench marks, club stow). */
+  private renderWrestling(): void {
+    const w = this.wrestling
+    const dqActive = w ? isDisqualified(w, this.identity.playerId) : false
+    this.nameplate.classList.toggle('dq', dqActive)
+    this.character.userData.setClubVisible(!dqActive)
+    for (const [id, mark] of this.wrestlerDqMarks) mark.visible = w ? isDisqualified(w, id) : false
+    if (!w) {
+      this.wrestlingEl.classList.add('hidden')
+      return
+    }
+    this.wrestlingEl.classList.remove('hidden')
+    this.wrestlingVariantEl.textContent =
+      w.variant === 'players'
+        ? `${wrestlerNames().join(' and ')} both joined as players — the game steps back politely.`
+        : 'Garden Hippy is watering the grass by the tree — and Ukko has opinions about it.'
+    this.wrestlingDqEl.innerHTML = w.ended
+      ? 'Disqualifications LIFTED — next round resets them.'
+      : w.disqualified.length
+        ? `DISQUALIFIED this round: <b>${wrestlerNames().join(' + ')}</b>`
+        : 'Disqualifications lifted for this round.'
+    this.wrestlingVoteEl.textContent = `VOTE TO WAIT: ${w.voteWait} / ${w.eligibleOthers.length} eligible others — ${w.waitPassed ? 'THE FIELD WAITS' : 'PLAY CONTINUES'}`
+    this.wrestlingRoundEl.textContent = `Round ${w.round} · ${w.roundsRemaining} round(s) remaining · the Big Tree stands unchanged`
+    this.wrestlingOutcomeEl.textContent = w.ended
+      ? w.outcome
+      : this.isPlayBlocked()
+        ? this.playBlockReason()
+        : 'Eligible players keep playing while the event runs.'
+  }
+
+  private addInput(): void {
+    window.addEventListener('keydown', event => {
+      if (event.code === 'ArrowLeft' || event.code === 'KeyA') this.angle -= event.shiftKey ? 0.01 : 0.045
+      if (event.code === 'ArrowRight' || event.code === 'KeyD') this.angle += event.shiftKey ? 0.01 : 0.045
+      if (event.code === 'ArrowUp' || event.code === 'KeyW') this.handleHeight = Math.min(1.1, this.handleHeight + (event.shiftKey ? 0.01 : 0.05))
+      if (event.code === 'ArrowDown' || event.code === 'KeyS') this.handleHeight = Math.max(0.05, this.handleHeight - (event.shiftKey ? 0.01 : 0.05))
+      if (event.code === 'KeyC') this.rig.reset(this.defaultCamDistance)
+      if (event.code === 'KeyQ') this.rig.rotate(-1)
+      if (event.code === 'KeyE') this.rig.rotate(1)
+      if (event.code === 'Equal' || event.code === 'NumpadAdd') this.rig.zoom(1)
+      if (event.code === 'Minus' || event.code === 'NumpadSubtract') this.rig.zoom(-1)
+      if (event.code === 'BracketLeft') this.rig.elevate(-1)
+      if (event.code === 'BracketRight') this.rig.elevate(1)
+      if (event.code === 'Comma') this.rig.strafe(-1, 0)
+      if (event.code === 'Period') this.rig.strafe(1, 0)
+      if (event.code === 'KeyT' && !event.repeat) this.addTamper()
+      if (event.code === 'KeyH' && !event.repeat) this.cycleHittingStyle()
+      if (event.code === 'KeyV' && !event.repeat) this.toggleVectors()
+      if (event.code === 'KeyZ') this.cycleWobble()
+      if (event.code === 'KeyG') this.cycleGrass()
+      if (event.code === 'KeyL' && !this.shotInMotion && !this.striking) this.openLuckshot()
+      if (event.code === 'KeyR') this.restart()
+      if (event.code === 'Space') {
+        event.preventDefault()
+        if (!this.shotInMotion && !this.won && !this.luckModal.classList.contains('hidden')) return
+        if (!this.shotInMotion && !this.won && !this.charging && !this.striking) {
+          if (this.refuseBlockedShot()) return
+          this.charging = true
+          this.power = 0
+          this.event('Charging… release SPACE to strike.')
+        }
+      }
+    })
+    window.addEventListener('keyup', event => {
+      if (event.code === 'Space' && this.charging) this.releaseShot()
+      if (event.code === 'KeyN' && !this.luckModal.classList.contains('hidden')) this.closeLuckshot(false)
+      if (event.code === 'KeyY' && !this.luckModal.classList.contains('hidden')) this.closeLuckshot(true)
+    })
+    this.renderer.domElement.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || this.shotInMotion || this.won || this.striking || !this.luckModal.classList.contains('hidden')) return
+      if (this.refuseBlockedShot()) return
+      this.charging = true
+      this.power = 0
+      this.event('Charging… release mouse to strike.')
+    })
+    this.renderer.domElement.addEventListener('pointerup', event => {
+      if (event.button === 0 && this.charging) this.releaseShot()
+    })
+
+    // Free camera: wheel zoom, right-drag orbit, middle- or shift+right-drag strafe.
+    this.renderer.domElement.addEventListener('contextmenu', event => event.preventDefault())
+    this.renderer.domElement.addEventListener(
+      'wheel',
+      event => {
+        event.preventDefault()
+        this.rig.zoom(event.deltaY < 0 ? 1 : -1)
+      },
+      { passive: false },
+    )
+    this.renderer.domElement.addEventListener('pointerdown', event => {
+      if (event.button === 2 || event.button === 1) {
+        this.camDragging = true
+        this.camDragMode = event.button === 2 && !event.shiftKey ? 'orbit' : 'strafe'
+        this.lastPointer.set(event.clientX, event.clientY)
+        this.renderer.domElement.setPointerCapture(event.pointerId)
+      }
+    })
+    this.renderer.domElement.addEventListener('pointermove', event => {
+      if (!this.camDragging) return
+      const dx = event.clientX - this.lastPointer.x
+      const dy = event.clientY - this.lastPointer.y
+      this.lastPointer.set(event.clientX, event.clientY)
+      if (this.camDragMode === 'orbit') this.rig.orbit(-dx * 0.005, dy * 0.005)
+      else this.rig.strafe(-dx * 0.02, dy * 0.02)
+    })
+    const endDrag = (event: PointerEvent): void => {
+      if (event.button === 2 || event.button === 1) {
+        this.camDragging = false
+        try {
+          this.renderer.domElement.releasePointerCapture(event.pointerId)
+        } catch {
+          /* ignore */
+        }
       }
     }
-    if (!best) return null
-    const toCore = Math.atan2(-(best.x - pos.x), -(best.z - pos.z))
-    let angle = toCore - this.cam.yaw
-    angle = Math.atan2(Math.sin(angle), Math.cos(angle))
-    return { angle, distance: Math.sqrt(bestD), rise: best.y - pos.y }
+    this.renderer.domElement.addEventListener('pointerup', endDrag)
+    this.renderer.domElement.addEventListener('pointercancel', endDrag)
+
+    $('luck-yes').addEventListener('click', () => this.closeLuckshot(true))
+    $('luck-no').addEventListener('click', () => this.closeLuckshot(false))
+    $('restart').addEventListener('click', () => this.restart())
+    this.vectorsBtn.addEventListener('click', () => this.toggleVectors())
+    this.styleBtn.addEventListener('click', () => this.cycleHittingStyle())
   }
 
-  private onPlayerEvent(e: PlayerEvent, pos: THREE.Vector3): void {
-    const feet = pos.clone().setY(pos.y - CONFIG.player.halfHeight - CONFIG.player.radius)
-    if (e.type === 'jump') {
-      this.audio.play('jump')
-      this.fx.puff(feet, 0.3)
-      if (this.tutorial === 'jump') this.advanceTutorial('dash')
-    } else if (e.type === 'land') {
-      this.audio.play('land')
-      this.fx.puff(feet, e.impact)
-      if (e.impact > 0.5) this.cam.addShake(e.impact * 0.5)
-    } else if (e.type === 'dash') {
-      this.audio.play('dash')
-      this.fx.burst(pos, '#7ef9ff', 10, 3)
-      if (this.tutorial === 'dash') this.advanceTutorial('cores')
+  /** Cycle hitting style (H / HUD button): pose preview, label, club pivot. */
+  private cycleHittingStyle(): void {
+    if (this.shotInMotion || this.striking) {
+      this.event('Finish the shot before changing hitting style.')
+      return
+    }
+    this.style = nextHittingStyle(this.style.id)
+    this.applyStylePose()
+    this.event(`Hitting style: ${this.style.label} — ${this.style.hint}`)
+    this.updateHud()
+  }
+
+  /** Apply the style's mallet pivot (hand offset) + HUD preview illustration. */
+  private applyStylePose(): void {
+    if (this.mallet) {
+      const hand = styleHand(this.style)
+      this.mallet.position.set(hand.x, hand.y, hand.z)
+    }
+    this.styleNameEl.textContent = this.style.label
+    this.styleHintEl.textContent = this.style.hint
+    this.stylePoseEl.innerHTML = this.style.poseSvg
+    this.styleBtn.textContent = `HITTING STYLE: ${this.style.label.toUpperCase()} — H TO CYCLE`
+  }
+
+  private cycleWobble(): void {
+    this.wobbleMode = WOBBLE_MODES[(WOBBLE_MODES.indexOf(this.wobbleMode) + 1) % WOBBLE_MODES.length]
+    this.wobble = wobbleBase[this.wobbleMode]
+    this.event(`Wobble mode: ${this.wobbleMode}. Fictional status effect only.`)
+  }
+
+  private cycleGrass(): void {
+    this.grass = GRASS_LEVELS[(GRASS_LEVELS.indexOf(this.grass) + 1) % GRASS_LEVELS.length]
+    this.event(`Grass level: ${this.grass}. ${this.grass === 'High' ? 'Slow roll, big reads.' : 'The lie has changed.'}`)
+  }
+
+  private openLuckshot(): void {
+    const chance = this.luckChance()
+    this.luckChanceEl.textContent = `${chance}%`
+    this.d20El.textContent = '—'
+    this.d100El.textContent = '—'
+    this.resultEl.textContent = 'Optional risk: failure may add sidespin and wobble.'
+    this.luckModal.classList.remove('hidden')
+  }
+
+  private closeLuckshot(accept: boolean): void {
+    this.luckModal.classList.add('hidden')
+    this.skillshotArmed = accept
+    this.event(accept ? 'Luckshot armed. Fortune likes a brave mallet.' : 'Ordinary shot selected. No hidden tricks.')
+  }
+
+  private luckChance(): number {
+    let chance = CONFIG.luck.baseChance
+    if (this.handleHeight < 0.3) chance += CONFIG.luck.lowHandleBonus
+    if (this.handleHeight > 0.6) chance -= CONFIG.luck.highHandlePenalty
+    if (this.grass === 'High') chance -= CONFIG.luck.highGrassPenalty
+    if (this.wobbleMode === 'Party Chaos') chance -= CONFIG.luck.chaosPenalty
+    return Math.max(CONFIG.luck.minChance, Math.min(CONFIG.luck.maxChance, chance))
+  }
+
+  private releaseShot(): void {
+    if (!this.charging || this.shotInMotion || this.won) return
+    this.charging = false
+    if (this.refuseBlockedShot()) return
+    // A finished event's banner leaves on the next real shot.
+    if (this.wrestling?.ended) {
+      this.wrestling = null
+      this.renderWrestling()
+    }
+    const luck = this.skillshotArmed
+    this.skillshotArmed = false
+    this.turns += 1
+    // One shared launch path (B10/B11): charge + handle + grass + tamper +
+    // style, with all randomness injected as rolls. Style modifiers are
+    // bounded and applied at launch only — collisions, gates, jump clearance
+    // and boundaries are untouched downstream rules.
+    const launch = computeLaunch({
+      angle: this.angle,
+      handleHeight: this.handleHeight,
+      charge: this.power,
+      grass: this.grass,
+      tamperStacks: this.tamper,
+      style: this.style,
+      tamperRoll: Math.random(),
+      styleRoll: Math.random(),
+    })
+    const charge = Math.max(CONFIG.shot.minPower, Math.min(CONFIG.shot.maxPower, this.power))
+    const verticalAngle = launch.launchRad
+    const stacks = clampTamper(this.tamper)
+    const spread = tamperSpread(stacks)
+    const shotAngle = launch.shotAngle
+    const powerMul = launch.powerMul
+    const direction = new THREE.Vector3(launch.direction.x, 0, launch.direction.z).normalize()
+    const launchVelocity = new THREE.Vector3(direction.x * launch.rollSpeed, launch.vy, direction.z * launch.rollSpeed)
+    let shotNote = `${Math.round(charge * 100)}% power / ${Math.round(THREE.MathUtils.radToDeg(verticalAngle))}° launch / ${this.style.label}`
+    if (stacks > 0) {
+      shotNote += ` / TAMPER x${stacks}: +${Math.round((powerMul - 1) * 100)}% power, ±${Math.round(THREE.MathUtils.radToDeg(spread))}° spread`
+      this.wobble = Math.min(1, this.wobble + stacks * 0.03)
+    }
+    if (this.style.physics.speedMul !== 1 || this.style.physics.extraSpreadRad > 0) {
+      shotNote += ` / style ×${launch.styleSpeedMul.toFixed(2)}`
+    }
+    if (luck) shotNote += ` / Luckshot ${this.resolveLuckshot(launchVelocity)}`
+    // Swing first: the mallet strikes the ball at STRIKE_CONTACT_DELAY, and the
+    // physics impulse is applied then so the hit lines up with the animation.
+    this.pendingVelocity = launchVelocity
+    this.pendingNote = shotNote
+    const timing = styleTiming(this.style)
+    this.strikeDuration = timing.duration
+    this.strikeContactDelay = timing.contactDelay
+    this.lastWindup = styleChargeWindup(this.style, charge)
+    this.striking = true
+    this.strikeTime = 0
+    this.character.rotation.y = shotAngle
+    this.tamper = 0
+    this.updateHud()
+  }
+
+  private resolveLuckshot(target: THREE.Vector3): string {
+    const d20 = 1 + Math.floor(Math.random() * 20)
+    const d100 = 1 + Math.floor(Math.random() * 100)
+    const chance = this.luckChance()
+    this.d20El.textContent = String(d20)
+    this.d100El.textContent = String(d100)
+    let result = ''
+    if (d20 === 20) {
+      target.multiplyScalar(1.16)
+      result = 'CRITICAL HIT — lucky burst!'
+    } else if (d20 === 1) {
+      target.multiplyScalar(0.72)
+      this.wobble = Math.min(1, this.wobble + 0.1)
+      this.resultEl.textContent = 'CRITICAL FAILURE — soft power, extra wobble.'
+      result = 'CRITICAL FAILURE'
+    } else if (d100 <= chance) {
+      target.multiplyScalar(1.1)
+      result = 'SUCCESS — clean contact'
+    } else {
+      target.applyAxisAngle(new THREE.Vector3(0, 1, 0), (Math.random() - 0.5) * 0.35)
+      this.wobble = Math.min(1, this.wobble + 0.07)
+      result = 'FAILURE — accidental sidespin'
+    }
+    this.resultEl.textContent = `d20 ${d20} / d100 ${d100} vs ${chance}% — ${result}`
+    return result
+  }
+
+  private resetBall(): void {
+    this.ball.position.set(this.start.x, groundY(this.start.x, this.start.z, this.course) + CONFIG.player.ballRadius, this.start.z)
+    this.velocity.set(0, 0, 0)
+    this.shotInMotion = false
+    this.striking = false
+    this.strikeTime = 0
+    this.pendingVelocity = null
+    this.currentGate = 0
+    this.turns = 0
+    this.won = false
+    this.gates.forEach(gate => {
+      gate.passed = false
+      gate.material.color.setHex(0xffc857)
+    })
+    this.status.classList.remove('win')
+    this.updateHud()
+  }
+
+  private restart(): void {
+    this.wrestling = null
+    this.round = 1
+    this.blockedWait = 0
+    this.hideLandmark()
+    this.renderWrestling()
+    for (const obstacle of this.obstacles) {
+      if (obstacle.movable && obstacle.moved) {
+        // Return movable obstacles are not auto-repositioned; reset the moved flag.
+        obstacle.moved = false
+      }
+    }
+    this.resetBall()
+    this.event('Wembly reset. The bicycle remains sacred.')
+    this.luckModal.classList.add('hidden')
+    this.emitGameEvent('restart')
+  }
+
+  private step(dt: number): void {
+    if (this.wrestling && !this.wrestling.ended && this.isPlayBlocked()) {
+      // Blocked rounds are long-running, not deadlocks: they auto-advance.
+      this.blockedWait += dt
+      if (this.blockedWait >= WRESTLING.waitRoundSeconds) {
+        this.blockedWait = 0
+        this.round += 1
+        this.wrestling = advanceRound(this.wrestling, this.round)
+        this.afterWrestlingRound()
+      }
+    }
+    if (this.charging) {
+      this.power = (this.power + dt / CONFIG.shot.chargeSeconds) % 2
+      if (this.power > 1) this.power = 2 - this.power
+    }
+    if (this.striking) {
+      this.strikeTime += dt
+      if (this.pendingVelocity && this.strikeTime >= this.strikeContactDelay) {
+        // Contact: the mallet meets the ball — hand the computed impulse to physics.
+        this.velocity.copy(this.pendingVelocity)
+        this.pendingVelocity = null
+        this.shotInMotion = true
+        this.shotElapsed = 0
+        this.event(this.pendingNote)
+      }
+      if (this.strikeTime >= this.strikeDuration) {
+        this.striking = false
+        this.strikeTime = 0
+      }
+    }
+    this.updatePhysics(dt)
+  }
+
+  private updatePhysics(dt: number): void {
+    const { course } = this
+    const radius = CONFIG.player.ballRadius
+    if (!this.shotInMotion) return
+    this.shotElapsed += dt
+    const onGround =
+      this.ball.position.y <= groundY(this.ball.position.x, this.ball.position.z, course) + radius + 0.04 &&
+      this.velocity.y <= 0.25
+    if (!onGround || this.velocity.y > 0.2) {
+      this.velocity.y -= CONFIG.player.gravity * -1 * dt
+      this.ball.position.addScaledVector(this.velocity, dt)
+      const surface = groundY(this.ball.position.x, this.ball.position.z, course) + radius
+      if (this.ball.position.y <= surface) {
+        this.ball.position.y = surface
+        this.velocity.y = Math.abs(this.velocity.y) > 0.75 ? -this.velocity.y * 0.34 : 0
+      }
+    } else {
+      const eps = 0.08
+      const dx =
+        (groundY(this.ball.position.x + eps, this.ball.position.z, course) - groundY(this.ball.position.x - eps, this.ball.position.z, course)) / (2 * eps)
+      const dz =
+        (groundY(this.ball.position.x, this.ball.position.z + eps, course) - groundY(this.ball.position.x, this.ball.position.z - eps, course)) / (2 * eps)
+      const g = Math.abs(CONFIG.player.gravity)
+      this.velocity.x -= dx * g * 0.48 * dt
+      this.velocity.z -= dz * g * 0.48 * dt
+      this.velocity.multiplyScalar(Math.max(0, 1 - grassFriction[this.grass] * dt * 2.2))
+      this.ball.position.addScaledVector(this.velocity, dt)
+      this.ball.position.y = groundY(this.ball.position.x, this.ball.position.z, course) + radius
+    }
+    this.ball.rotation.x += this.velocity.z * dt * 2.6
+    this.ball.rotation.z -= this.velocity.x * dt * 2.6
+    this.resolveBoundaries()
+    this.resolveObstacles()
+    this.resolveGateProgress()
+    const settled =
+      this.velocity.length() < CONFIG.shot.settleSpeed && Math.abs(this.velocity.y) < CONFIG.shot.settleSpeed
+    const timedOut = this.shotElapsed > CONFIG.shot.settleElapsed && this.velocity.length() < CONFIG.shot.settleFastSpeed
+    if (settled || timedOut) {
+      this.velocity.set(0, 0, 0)
+      this.shotInMotion = false
+      this.wobble = Math.max(wobbleBase[this.wobbleMode], this.wobble - 0.025)
+      this.event(
+        this.currentGate < this.gates.length ? 'Ball settled. Adjust the line for the next gate.' : 'Find the finishing stick for the direct hit.',
+      )
+      this.onShotSettled()
+      this.emitGameEvent('settle')
     }
   }
 
-  private onHurt(pos: THREE.Vector3): void {
-    this.audio.play('hurt')
-    this.cam.addShake(0.8)
-    this.fx.burst(pos, '#ff4d6d', 30, 8)
-    this.hooks.hurt()
-    this.hooks.popup(`-1`, this.project(pos.clone().setY(pos.y + 1)), 'hurt')
+  private resolveBoundaries(): void {
+    const limitX = this.course.bounds.width / 2 - 0.3
+    const limitZ = this.course.bounds.depth / 2 - 0.3
+    if (Math.abs(this.ball.position.x) > limitX) {
+      this.ball.position.x = THREE.MathUtils.clamp(this.ball.position.x, -limitX, limitX)
+      this.velocity.x *= -0.55
+    }
+    if (Math.abs(this.ball.position.z) > limitZ) {
+      this.ball.position.z = THREE.MathUtils.clamp(this.ball.position.z, -limitZ, limitZ)
+      this.velocity.z *= -0.55
+    }
   }
 
-  private updateTutorial(pos: THREE.Vector3): void {
-    if (this.tutorial === 'move' && pos.distanceTo(this.tutorialStart) > 2.5) this.advanceTutorial(this.input.method === 'touch' ? 'jump' : 'look')
+  private resolveObstacles(): void {
+    const radius = CONFIG.player.ballRadius
+    for (const obstacle of this.obstacles) {
+      const hit = resolveObstacle(
+        { position: { ...this.ball.position }, velocity: { ...this.velocity } },
+        {
+          position: { ...obstacle.mesh.position },
+          radius: obstacle.radius,
+          movable: obstacle.movable,
+          moved: obstacle.moved,
+          sacred: obstacle.sacred,
+          kind: obstacle.kind,
+          clearance: obstacle.clearance,
+        },
+        radius,
+      )
+      if (!hit.hit) continue
+      this.ball.position.set(hit.position.x, hit.position.y, hit.position.z)
+      this.velocity.set(hit.velocity.x, hit.velocity.y, hit.velocity.z)
+      if (hit.obstacle.x !== obstacle.mesh.position.x || hit.obstacle.z !== obstacle.mesh.position.z) {
+        obstacle.mesh.position.set(hit.obstacle.x, hit.obstacle.y, hit.obstacle.z)
+        obstacle.mesh.position.y = groundY(hit.obstacle.x, hit.obstacle.z, this.course)
+      }
+      obstacle.moved = hit.moved
+      if (hit.wobbleDelta > 0) this.wobble = Math.min(1, this.wobble + hit.wobbleDelta)
+      if (hit.message) this.event(hit.message)
+    }
   }
 
-  private advanceTutorial(next: Hint | null): void {
-    this.tutorial = next
-    this.hooks.hint(next)
+  private resolveGateProgress(): void {
+    const gate = this.gates[this.currentGate]
+    if (gate && Math.hypot(this.ball.position.x - gate.center.x, this.ball.position.z - gate.center.z) < gate.width * 0.58) {
+      gate.passed = true
+      gate.material.color.setHex(0x71e39a)
+      this.currentGate += 1
+      this.wobble = Math.max(wobbleBase[this.wobbleMode], this.wobble - 0.06)
+      this.event(`${gate.label} CLEARED — bonus hit earned.`)
+    }
+    if (this.currentGate >= this.gates.length && this.ball.position.distanceTo(this.finish) < 1) {
+      this.won = true
+      this.shotInMotion = false
+      this.velocity.set(0, 0, 0)
+      this.event(`WEMBLY COMPLETE in ${this.turns} turns. Direct stick hit!`)
+      this.status.textContent = 'COURSE COMPLETE'
+      this.status.classList.add('win')
+      this.emitGameEvent('win')
+    }
   }
 
-  private groundBelow(p: THREE.Vector3): number | null {
-    this.down.origin = { x: p.x, y: p.y, z: p.z }
-    const hit = this.physics.world.castRay(this.down, 30, true, undefined, undefined, this.player.collider)
-    return hit ? p.y - hit.timeOfImpact : null
+  private updateAim(): void {
+    const start = this.ball.position.clone().setY(this.ball.position.y + 0.04)
+    const jitter = this.shotInMotion || this.striking ? 0 : this.wobbleMode === 'Sober' ? 0 : Math.sin(performance.now() * 0.002) * this.wobble * 0.05
+    const direction = new THREE.Vector3(Math.sin(this.angle + jitter), 0, Math.cos(this.angle + jitter)).normalize()
+    const aimLength = 2.5 + this.power * 4
+    const end = start.clone().add(direction.clone().multiplyScalar(aimLength))
+    this.aimLine.geometry.setFromPoints([start, end])
+    this.aimArrow.position.copy(end)
+    this.aimArrow.position.y = groundY(end.x, end.z, this.course) + 0.12
+    this.aimArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction)
+    const aiming = !this.shotInMotion && !this.won && !this.striking
+    this.aimLine.visible = aiming
+    this.aimArrow.visible = aiming
   }
 
-  project(world: THREE.Vector3): { x: number; y: number } {
-    const v = world.clone().project(this.cam.camera)
-    const canvas = this.renderer.canvas
-    return { x: ((v.x + 1) / 2) * canvas.clientWidth, y: ((1 - v.y) / 2) * canvas.clientHeight }
+  /** Position the striker beside the ball, wind up / swing the mallet. */
+  private updateStriker(delta: number): void {
+    // Walk back to the ball between shots; stay planted through the swing.
+    if (!this.shotInMotion) {
+      const stand = strikerPosition(this.ball.position.x, this.ball.position.z, this.angle, styleStance(this.style))
+      const targetY = groundY(stand.x, stand.z, this.course)
+      const dx = stand.x - this.character.position.x
+      const dz = stand.z - this.character.position.z
+      const distance = Math.hypot(dx, dz)
+      const step = Math.min(distance, STRIKER_APPROACH_SPEED * delta)
+      if (distance > 1e-4) {
+        this.character.position.x += (dx / distance) * step
+        this.character.position.z += (dz / distance) * step
+      }
+      this.character.position.y = targetY
+    }
+    if (!this.shotInMotion && !this.striking) this.character.rotation.y = this.angle
+    if (!this.mallet) return
+    const swingT = this.striking ? this.strikeTime / this.strikeDuration : 0
+    const target = this.striking
+      ? styleSwingRotation(this.style, swingT, this.lastWindup)
+      : this.charging
+        ? styleChargeWindup(this.style, this.power)
+        : 0
+    this.mallet.rotation.x += (target - this.mallet.rotation.x) * Math.min(1, delta * 22)
+    // Bounded lateral whip (B10): 0 for every style except the exaggerated one.
+    const rollTarget = this.striking ? styleLateralRoll(this.style, swingT) : 0
+    this.mallet.rotation.z += (rollTarget - this.mallet.rotation.z) * Math.min(1, delta * 22)
+  }
+
+  /** Launch vector + ballistic preview arc, toggled with V / the HUD button. */
+  private updateVectors(): void {
+    const aiming = !this.shotInMotion && !this.won && !this.striking
+    this.vectorGroup.visible = this.vectorsOn && aiming
+    if (!this.vectorGroup.visible) return
+    const start = this.ball.position.clone()
+    const launch = launchAngleRad(this.handleHeight)
+    const direction = new THREE.Vector3(Math.sin(this.angle), 0, Math.cos(this.angle)).normalize()
+    const vectorLength = 2.2 + this.power * 2.6
+    const end = start
+      .clone()
+      .addScaledVector(direction, Math.cos(launch) * vectorLength)
+      .setY(start.y + Math.sin(launch) * vectorLength)
+    this.launchLine.geometry.setFromPoints([start, end])
+    this.launchArrow.position.copy(end)
+    this.launchArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize())
+    // Ballistic preview from the ball's rest surface, using the same launch math as the shot.
+    const surfaceY = groundY(start.x, start.z, this.course) + CONFIG.player.ballRadius
+    const speed = previewSpeed(Math.max(this.power, CONFIG.shot.minPower), CONFIG.shot.baseSpeed, CONFIG.shot.speedPerPower)
+    const arc = trajectoryPoints({ speed, launchRad: launch, gravity: CONFIG.player.gravity })
+    const points = arc.map(
+      point => new THREE.Vector3(start.x + direction.x * point.x, surfaceY + point.y, start.z + direction.z * point.x),
+    )
+    const usable = points.length > 1 ? points : [start, start]
+    this.trajectoryLine.geometry.setFromPoints(usable)
+    this.trajectoryLine.geometry.setDrawRange(0, usable.length)
+    this.trajectoryLine.computeLineDistances()
+    // Degree label at the vector tip, rebuilt only when the integer degree changes.
+    const deg = Math.round(THREE.MathUtils.radToDeg(launch))
+    if (deg !== this.elevLabelDeg) {
+      if (this.elevLabel) {
+        this.vectorGroup.remove(this.elevLabel)
+        this.elevLabel.material.map?.dispose()
+        this.elevLabel.material.dispose()
+      }
+      this.elevLabel = makeTextSprite(`${deg}°`, '#8be8af')
+      this.elevLabel.scale.set(1.4, 0.35, 1)
+      this.vectorGroup.add(this.elevLabel)
+      this.elevLabelDeg = deg
+    }
+    if (this.elevLabel) this.elevLabel.position.copy(end).add(new THREE.Vector3(0, 0.45, 0))
+  }
+
+  private toggleVectors(): void {
+    this.vectorsOn = !this.vectorsOn
+    this.event(this.vectorsOn ? 'Elevation vectors ON — launch line + trajectory preview.' : 'Elevation vectors OFF.')
+    this.vectorsBtn.textContent = this.vectorsOn ? 'ELEVATION VECTORS: ON' : 'ELEVATION VECTORS: OFF'
+    this.updateHud()
+  }
+
+  private updateCamera(): void {
+    const target = this.ball.position
+    this.camera.position.copy(this.rig.position(target))
+    this.camera.lookAt(this.rig.focus(target))
+  }
+
+  private addTamper(): void {
+    if (this.won || this.shotInMotion || this.striking) return
+    this.tamper = clampTamper(this.tamper + 1)
+    this.event(`TAMPER x${this.tamper} — grass pressed down: more power, wider spread.`)
+    this.updateHud()
+  }
+
+  private updateMarker(): void {
+    for (let i = 0; i < this.gates.length; i += 1) {
+      const g = this.gates[i]
+      if (i === this.currentGate && !this.won) {
+        const pulse = 0.5 + Math.sin(performance.now() * 0.005) * 0.4
+        g.material.emissive.setHex(0x9ad9ff)
+        g.material.emissiveIntensity = pulse
+      } else {
+        g.material.emissive.setHex(0x000000)
+      }
+    }
+    if (this.won) {
+      this.nextMarker.group.visible = false
+      return
+    }
+    const gate = this.gates[this.currentGate]
+    const point = gate ? gate.center : this.finish
+    const pulse = 1 + Math.sin(performance.now() * 0.005) * 0.15
+    this.nextMarker.group.visible = true
+    this.nextMarker.group.position.set(point.x, groundY(point.x, point.z, this.course) + 3.6, point.z)
+    this.nextMarker.group.scale.setScalar(pulse)
+  }
+
+  private updateHud(): void {
+    this.turnsEl.textContent = String(this.turns)
+    this.gateEl.textContent = this.currentGate < this.gates.length ? `${this.currentGate + 1} / ${this.gates.length}` : 'FINISH'
+    this.grassEl.textContent = this.grass
+    this.wobbleEl.textContent = `${this.wobbleMode} · ${Math.round(this.wobble * 100)}%`
+    this.angleEl.textContent = `${Math.round(THREE.MathUtils.radToDeg(this.angle))}°`
+    this.heightEl.textContent = `${this.handleHeight.toFixed(2)} m`
+    this.launchEl.textContent = `${Math.round(THREE.MathUtils.radToDeg(launchAngleRad(this.handleHeight)))}°`
+    this.powerFill.style.width = `${this.power * 100}%`
+    this.tamperFill.style.width = `${(clampTamper(this.tamper) / TAMPER.max) * 100}%`
+    this.tamperCount.textContent = `x${clampTamper(this.tamper)}`
+    if (!this.won) {
+      this.status.textContent = this.shotInMotion
+        ? 'BALL IN PLAY'
+        : this.striking
+          ? 'STRIKE'
+          : this.charging
+            ? 'CHARGING'
+            : this.isPlayBlocked()
+              ? this.wrestling?.waitPassed
+                ? 'FIELD WAITS'
+                : 'PLAYER DQ'
+              : 'AIMING'
+    }
+  }
+
+  /** Every event line in order (capped) — transient lines (shot notes at
+   *  contact) can be overwritten within the same frame, so smokes read the
+   *  history instead of racing the visible text. */
+  readonly eventLog: string[] = []
+  private event(message: string): void {
+    this.eventEl.textContent = message
+    this.eventLog.push(message)
+    if (this.eventLog.length > 200) this.eventLog.shift()
+  }
+
+  private renderFrame(delta: number): void {
+    this.updateAim()
+    this.updateVectors()
+    this.updateStriker(delta)
+    this.updateMarker()
+    this.updateCamera()
+    this.updateHud()
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  private resize(): void {
+    const width = window.innerWidth
+    const height = window.innerHeight
+    this.renderer.setSize(width, height, false)
+    this.camera.aspect = width / height
+    this.camera.updateProjectionMatrix()
   }
 }

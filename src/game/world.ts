@@ -1,408 +1,299 @@
-import * as THREE from 'three'
-import type { Physics } from '../engine/physics'
-import { RAPIER } from '../engine/physics'
+/** Data-driven Wembly course model. The course is authored in `wembly-course.json`
+ * (produced by the level editor) using normalized 0..1 coordinates mapped onto field
+ * bounds; the fixed Wembly valley and seeded elevations are derived from it. */
 
-/**
- * Procedural sky-islands level. Everything is built from primitives and a seeded RNG, so the
- * starter ships no model files and the layout is identical on every load.
- *
- * To make a different level, edit ISLANDS / LINKS: stepping stones are generated automatically
- * so every link stays jumpable with the tuning in config.ts.
- */
-export type Island = { x: number; z: number; top: number; r: number; cores: number; decor?: boolean }
-type Link = { a: number; b: number; kind: 'stones' | 'mover' }
+import { rng } from './rng'
+import { OBJECT_TYPES } from './objectTypes'
 
-export const ISLANDS: Island[] = [
-  { x: 0, z: 0, top: 0, r: 7, cores: 2, decor: true },
-  { x: 15, z: 3, top: 1.5, r: 4, cores: 2, decor: true },
-  { x: 24, z: -8, top: 3.2, r: 3.5, cores: 2 },
-  { x: 14, z: -19, top: 4.8, r: 4.5, cores: 2, decor: true },
-  { x: 0, z: -27, top: 6.5, r: 5, cores: 2, decor: true },
-  { x: -15, z: -16, top: 4.5, r: 4, cores: 2, decor: true },
-  { x: -23, z: 1, top: 2.8, r: 3.5, cores: 2 },
-  { x: -11, z: 17, top: 1.2, r: 4.5, cores: 2, decor: true },
-  { x: 7, z: 17, top: 2.5, r: 3.5, cores: 2 },
-  // Summit: reached by the lift from island 4.
-  { x: 0, z: -12, top: 10.5, r: 3, cores: 3 },
-]
+// The type union + validation list live in the single-source registry.
+export type { CourseObjectType } from './objectTypes'
+import type { CourseObjectType } from './objectTypes'
 
-const LINKS: Link[] = [
-  { a: 0, b: 1, kind: 'stones' },
-  { a: 1, b: 2, kind: 'stones' },
-  { a: 2, b: 3, kind: 'stones' },
-  { a: 3, b: 4, kind: 'stones' },
-  { a: 4, b: 5, kind: 'stones' },
-  { a: 5, b: 6, kind: 'stones' },
-  { a: 6, b: 7, kind: 'mover' },
-  { a: 7, b: 8, kind: 'stones' },
-  { a: 8, b: 0, kind: 'stones' },
-  { a: 4, b: 9, kind: 'mover' },
-]
-
-const STONE = 1.8
-const MAX_GAP = 2.3
-const MAX_RISE = 1.05
-
-export const PALETTE = {
-  skyTop: new THREE.Color('#2f6fd6'),
-  horizon: new THREE.Color('#ffd9b0'),
-  grass: new THREE.Color('#79cf6e'),
-  grassDark: new THREE.Color('#4fae5e'),
-  rock: new THREE.Color('#8b6b58'),
-  rockDark: new THREE.Color('#5d4639'),
-  stone: new THREE.Color('#e3cfa6'),
-  leaf: [new THREE.Color('#3f9a57'), new THREE.Color('#5bb85d'), new THREE.Color('#e0a44a')],
-  trunk: new THREE.Color('#7a4f35'),
-  crystal: new THREE.Color('#7ee8ff'),
+export type CourseTransform = {
+  x: number
+  y: number
+  z: number
+  rotationY: number
+  scale: number
 }
 
-/** Mulberry32: tiny deterministic RNG so the level never changes between loads. */
-export function rng(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
+export type CourseObject = {
+  id: string
+  type: CourseObjectType
+  label: string
+  locked: boolean
+  transform: CourseTransform
+  properties: Record<string, unknown>
 }
 
-/**
- * Plan stepping stones between two islands so every hop fits the jump: the smallest count whose
- * edge-to-edge gap and per-hop rise are within MAX_GAP / MAX_RISE. Pure; unit tested.
- */
-export function planStones(a: Island, b: Island): { x: number; z: number; top: number }[] {
-  const dx = b.x - a.x
-  const dz = b.z - a.z
-  const d = Math.hypot(dx, dz)
-  const gap = d - a.r - b.r
-  const dy = b.top - a.top
-  let n = 0
-  while ((gap - n * STONE) / (n + 1) > MAX_GAP || Math.abs(dy) / (n + 1) > MAX_RISE) n += 1
-  const g = (gap - n * STONE) / (n + 1)
-  const out: { x: number; z: number; top: number }[] = []
-  for (let i = 1; i <= n; i += 1) {
-    const along = a.r + g * i + STONE * (i - 0.5)
-    out.push({ x: a.x + (dx / d) * along, z: a.z + (dz / d) * along, top: a.top + (dy * i) / (n + 1) })
-  }
-  return out
+export type CourseValley = { x: number; z: number; width: number; depth: number; fixed: boolean }
+
+export type WemblyCourse = {
+  version: number
+  name: string
+  bounds: { width: number; depth: number }
+  seed: number
+  grassHeight: number
+  valley: CourseValley
+  objects: CourseObject[]
+  orderedGates: string[]
 }
 
-export type MovingPlatform = {
-  mesh: THREE.Mesh
-  body: RAPIER.RigidBody
-  from: THREE.Vector3
-  to: THREE.Vector3
-  period: number
-  phase: number
-  /** Movement applied during the last fixed step; the player adds it while standing on top. */
-  delta: THREE.Vector3
-  half: THREE.Vector3
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export type DroneRoute = { center: THREE.Vector3; radius: number; phase: number; dir: 1 | -1 }
+function num(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
 
-export class World {
-  readonly scene = new THREE.Scene()
-  readonly sun: THREE.DirectionalLight
-  readonly spawn = new THREE.Vector3(0, 1.2, 3)
-  readonly coreSpots: THREE.Vector3[] = []
-  readonly droneRoutes: DroneRoute[] = []
-  readonly movers: MovingPlatform[] = []
-  private clouds: THREE.Object3D[] = []
+/** Validate + normalize a raw course object (e.g. imported JSON). Throws on malformed input. */
+export function loadCourse(raw: unknown): WemblyCourse {
+  if (!isRecord(raw)) throw new Error('course: must be an object')
+  const boundsRaw = isRecord(raw.bounds) ? raw.bounds : {}
+  const valleyRaw = isRecord(raw.valley) ? raw.valley : {}
+  const objects = Array.isArray(raw.objects) ? raw.objects : []
+  const orderedGates = Array.isArray(raw.orderedGates) ? raw.orderedGates.filter((g): g is string => typeof g === 'string') : []
 
-  constructor(private readonly physics: Physics, shadowMapSize: number) {
-    const random = rng(1337)
-    this.scene.background = PALETTE.horizon.clone()
-    this.scene.fog = new THREE.Fog(PALETTE.horizon, 45, 150)
-
-    this.scene.add(this.makeSky())
-    this.scene.add(new THREE.HemisphereLight('#cfe8ff', '#6b5242', 1.0))
-    this.sun = new THREE.DirectionalLight('#fff0d8', 2.1)
-    this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize)
-    const cam = this.sun.shadow.camera
-    cam.left = cam.bottom = -26
-    cam.right = cam.top = 26
-    cam.near = 1
-    cam.far = 90
-    this.sun.shadow.bias = -0.0004
-    this.sun.shadow.normalBias = 0.03
-    this.scene.add(this.sun, this.sun.target)
-
-    ISLANDS.forEach((island, i) => this.addIsland(island, i, random))
-    for (const link of LINKS) {
-      const a = ISLANDS[link.a]
-      const b = ISLANDS[link.b]
-      if (link.kind === 'stones') this.addStones(a, b, random)
-      else this.addMover(a, b, link.a * 7 + link.b)
-    }
-    this.addClouds(random)
-    this.addDistantIslands(random)
-
-    // Patrol drones circle over the larger islands (never the spawn hub); the summit gets a tight guard.
-    for (const i of [1, 3, 5, 7]) {
-      const isl = ISLANDS[i]
-      this.droneRoutes.push({ center: new THREE.Vector3(isl.x, isl.top + 1.1, isl.z), radius: isl.r * 0.62, phase: random() * Math.PI * 2, dir: random() > 0.5 ? 1 : -1 })
-    }
-    const summit = ISLANDS[9]
-    this.droneRoutes.push({ center: new THREE.Vector3(summit.x, summit.top + 1.1, summit.z), radius: 1.9, phase: 0, dir: 1 })
-  }
-
-  /** Per-frame ambience (clouds, shadow frustum follows the player). */
-  update(dt: number, focus: THREE.Vector3): void {
-    for (const c of this.clouds) {
-      c.position.x += dt * (c.userData.speed as number)
-      if (c.position.x > 120) c.position.x = -120
-    }
-    this.sun.position.set(focus.x + 18, focus.y + 34, focus.z + 12)
-    this.sun.target.position.copy(focus)
-  }
-
-  /** Advance moving platforms by one fixed step and record their movement. */
-  stepMovers(elapsed: number): void {
-    for (const m of this.movers) {
-      // Ease in-out ping-pong with a pause at each end so boarding is forgiving.
-      const t = ((elapsed + m.phase) % m.period) / m.period
-      const tri = t < 0.5 ? t * 2 : 2 - t * 2
-      const k = THREE.MathUtils.smootherstep(THREE.MathUtils.clamp((tri - 0.12) / 0.76, 0, 1), 0, 1)
-      const target = new THREE.Vector3().lerpVectors(m.from, m.to, k)
-      const cur = m.body.translation()
-      m.delta.set(target.x - cur.x, target.y - cur.y, target.z - cur.z)
-      m.body.setNextKinematicTranslation(target)
-    }
-  }
-
-  private makeSky(): THREE.Mesh {
-    const mat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        top: { value: PALETTE.skyTop },
-        horizon: { value: PALETTE.horizon },
-        sunDir: { value: new THREE.Vector3(18, 34, 12).normalize() },
+  const courseObjects: CourseObject[] = objects.map((entry, index) => {
+    if (!isRecord(entry)) throw new Error(`course: object[${index}] must be an object`)
+    const transform = isRecord(entry.transform) ? entry.transform : {}
+    const type = OBJECT_TYPES.includes(entry.type as CourseObjectType)
+      ? (entry.type as CourseObjectType)
+      : 'crate'
+    return {
+      id: typeof entry.id === 'string' ? entry.id : `${type}-${index}`,
+      type,
+      label: typeof entry.label === 'string' ? entry.label : type,
+      locked: entry.locked === true,
+      transform: {
+        x: num(transform.x, 0.5),
+        y: num(transform.y, 0),
+        z: num(transform.z, 0.5),
+        rotationY: num(transform.rotationY, 0),
+        scale: num(transform.scale, 1),
       },
-      vertexShader: /* glsl */ `
-        varying vec3 vDir;
-        void main() {
-          vDir = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir;
-        varying vec3 vDir;
-        void main() {
-          float h = clamp(vDir.y, -1.0, 1.0);
-          vec3 col = mix(horizon, top, pow(max(h, 0.0), 0.55));
-          col = mix(col, horizon * 0.92, smoothstep(0.0, -0.4, h));
-          float s = max(dot(normalize(vDir), sunDir), 0.0);
-          col += vec3(1.0, 0.85, 0.6) * (pow(s, 600.0) * 3.0 + pow(s, 12.0) * 0.25);
-          gl_FragColor = vec4(col, 1.0);
-          #include <colorspace_fragment>
-        }`,
-    })
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), mat)
-    sky.renderOrder = -1
-    return sky
-  }
-
-  private addIsland(isl: Island, index: number, random: () => number): void {
-    const group = new THREE.Group()
-    group.position.set(isl.x, isl.top, isl.z)
-
-    const topGeo = new THREE.CylinderGeometry(isl.r, isl.r * 0.94, 0.8, 22, 1)
-    const top = new THREE.Mesh(topGeo, flat(PALETTE.grass))
-    top.position.y = -0.4
-    top.receiveShadow = true
-    top.castShadow = true
-    group.add(top)
-
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(isl.r * 0.94, isl.r * 0.86, 0.6, 22, 1), flat(PALETTE.grassDark))
-    rim.position.y = -1.1
-    group.add(rim)
-
-    const under = new THREE.ConeGeometry(isl.r * 0.88, isl.r * 1.7 + 1.5, 14, 4)
-    jitter(under, random, 0.28 * isl.r * 0.35)
-    const rock = new THREE.Mesh(under, flat(PALETTE.rock))
-    rock.rotation.x = Math.PI
-    rock.position.y = -1.4 - (isl.r * 1.7 + 1.5) / 2
-    rock.castShadow = true
-    group.add(rock)
-    this.scene.add(group)
-
-    this.physics.addStaticCylinder(new THREE.Vector3(isl.x, isl.top - 0.4, isl.z), isl.r, 0.8)
-
-    // Core spots: spread around the island, away from the centre where the player lands.
-    for (let c = 0; c < isl.cores; c += 1) {
-      const angle = (c / isl.cores) * Math.PI * 2 + index * 1.3
-      const dist = isl.cores === 1 ? 0 : isl.r * 0.55
-      this.coreSpots.push(new THREE.Vector3(isl.x + Math.cos(angle) * dist, isl.top + 1.1, isl.z + Math.sin(angle) * dist))
+      properties: isRecord(entry.properties) ? entry.properties : {},
     }
+  })
 
-    if (isl.decor) {
-      const trees = Math.round(isl.r * 0.6)
-      for (let t = 0; t < trees; t += 1) {
-        const angle = random() * Math.PI * 2
-        const dist = isl.r * (0.68 + random() * 0.2)
-        this.addTree(isl.x + Math.cos(angle) * dist, isl.top, isl.z + Math.sin(angle) * dist, 0.6 + random() * 0.4, random)
+  return {
+    version: num(raw.version, 1),
+    name: typeof raw.name === 'string' ? raw.name : 'Wembly',
+    bounds: { width: num(boundsRaw.width, 120), depth: num(boundsRaw.depth, 80) },
+    seed: num(raw.seed, 1),
+    grassHeight: num(raw.grassHeight, 0.9),
+    valley: {
+      x: num(valleyRaw.x, 0.5),
+      z: num(valleyRaw.z, 0.5),
+      width: num(valleyRaw.width, 0.6),
+      depth: num(valleyRaw.depth, 0.6),
+      fixed: valleyRaw.fixed !== false,
+    },
+    objects: courseObjects,
+    orderedGates,
+  }
+}
+
+/** Normalized (0..1) start point of the START / PENTAGRAM marker. Shared by the
+ *  game, the editor and route validation so the three never drift apart. */
+export const START_NORM = { x: 0.12, z: 0.86 }
+
+/** Normalized (0..1) position of the FINISH STICK (win requires a 3-D distance
+ *  of < 1 m from the ball to this point). */
+export const FINISH_NORM = { x: 0.88, z: 0.14 }
+
+/** Normalized (0..1) x -> world x centered on the field. */
+export function toWorldX(nx: number, course: WemblyCourse): number {
+  return (nx - 0.5) * course.bounds.width
+}
+
+/** Normalized (0..1) z -> world z centered on the field. */
+export function toWorldZ(nz: number, course: WemblyCourse): number {
+  return (nz - 0.5) * course.bounds.depth
+}
+
+export function toWorld(x: number, z: number, course: WemblyCourse): { x: number; z: number } {
+  return { x: toWorldX(x, course), z: toWorldZ(z, course) }
+}
+
+export function toNormalizedX(wx: number, course: WemblyCourse): number {
+  return wx / course.bounds.width + 0.5
+}
+
+export function toNormalizedZ(wz: number, course: WemblyCourse): number {
+  return wz / course.bounds.depth + 0.5
+}
+
+/** Fixed valley center in world coordinates. */
+export function valleyWorld(course: WemblyCourse): { x: number; z: number } {
+  return toWorld(course.valley.x, course.valley.z, course)
+}
+
+/** Spec §9 central-biased 0..1 sampler (mostly 0.42..0.58, rare tails). */
+export function sampleNormalizedSlope(random: () => number): number {
+  const r = random()
+  if (r < 0.04) return 0.2 + random() * 0.1
+  if (r < 0.08) return 0.7 + random() * 0.1
+  if (r < 0.2) return 0.3 + random() * 0.1
+  if (r < 0.32) return 0.6 + random() * 0.1
+  return 0.42 + random() * 0.16
+}
+
+/** Resolution of the seeded elevation control grid (spec §9 pipeline: 10 × 15). */
+export const ELEVATION_COLS = 10
+export const ELEVATION_ROWS = 15
+/** World-height envelope of each control node before smoothing, in metres. */
+const ELEVATION_AMPLITUDE = 0.42
+const ELEVATION_SMOOTH_PASSES = 2
+
+/** Build + smooth the seeded elevation node grid for a course seed (deterministic). */
+export function elevationGrid(seed: number): Float32Array {
+  const random = rng(seed)
+  let current = new Float32Array(ELEVATION_COLS * ELEVATION_ROWS)
+  for (let i = 0; i < current.length; i += 1) {
+    current[i] = (sampleNormalizedSlope(random) - 0.5) * 2 * ELEVATION_AMPLITUDE
+  }
+  // Spec §9 step 3: smooth neighbouring cells so slopes read broad, not noisy.
+  for (let pass = 0; pass < ELEVATION_SMOOTH_PASSES; pass += 1) {
+    const next = new Float32Array(current.length)
+    for (let j = 0; j < ELEVATION_ROWS; j += 1) {
+      for (let i = 0; i < ELEVATION_COLS; i += 1) {
+        let sum = 0
+        let count = 0
+        for (let dj = -1; dj <= 1; dj += 1) {
+          for (let di = -1; di <= 1; di += 1) {
+            const ni = i + di
+            const nj = j + dj
+            if (ni < 0 || nj < 0 || ni >= ELEVATION_COLS || nj >= ELEVATION_ROWS) continue
+            sum += current[nj * ELEVATION_COLS + ni]
+            count += 1
+          }
+        }
+        next[j * ELEVATION_COLS + i] = sum / count
       }
     }
-    for (let k = 0; k < 3; k += 1) {
-      const angle = random() * Math.PI * 2
-      const dist = isl.r * (0.8 + random() * 0.12)
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.22 + random() * 0.18, 0), glow(PALETTE.crystal, 2.4))
-      crystal.scale.y = 2.2
-      crystal.position.set(isl.x + Math.cos(angle) * dist, isl.top + 0.3, isl.z + Math.sin(angle) * dist)
-      crystal.rotation.set(random() * 0.4, random() * 3, random() * 0.4)
-      this.scene.add(crystal)
-    }
+    current = next
   }
-
-  private addTree(x: number, y: number, z: number, scale: number, random: () => number): void {
-    const tree = new THREE.Group()
-    tree.position.set(x, y, z)
-    tree.scale.setScalar(scale)
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.1, 6), flat(PALETTE.trunk))
-    trunk.position.y = 0.55
-    trunk.castShadow = true
-    tree.add(trunk)
-    const leafColor = PALETTE.leaf[Math.floor(random() * PALETTE.leaf.length)]
-    for (let i = 0; i < 2; i += 1) {
-      const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.75 - i * 0.2, 0), flat(leafColor))
-      leaves.position.set((random() - 0.5) * 0.2, 1.35 + i * 0.6, (random() - 0.5) * 0.2)
-      leaves.rotation.set(random(), random(), random())
-      leaves.castShadow = true
-      tree.add(leaves)
-    }
-    this.scene.add(tree)
-    this.physics.addStaticCylinder(new THREE.Vector3(x, y + 1.2 * scale, z), 0.28 * scale, 2.4 * scale)
-  }
-
-  private addStones(a: Island, b: Island, random: () => number): void {
-    const stones = planStones(a, b)
-    stones.forEach((s, i) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(STONE, 0.55, STONE), flat(PALETTE.stone))
-      const rot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), random() * Math.PI)
-      mesh.position.set(s.x, s.top - 0.275, s.z)
-      mesh.quaternion.copy(rot)
-      mesh.castShadow = true
-      mesh.receiveShadow = true
-      const underside = new THREE.Mesh(new THREE.ConeGeometry(STONE * 0.62, 1.4, 5), flat(PALETTE.rockDark))
-      underside.rotation.x = Math.PI
-      underside.position.y = -0.95
-      mesh.add(underside)
-      this.scene.add(mesh)
-      this.physics.addStaticBox(mesh.position, new THREE.Vector3(STONE, 0.55, STONE), rot)
-      // Every other stone carries a core to pull the player along the route.
-      if (i % 2 === 1) this.coreSpots.push(new THREE.Vector3(s.x, s.top + 1.1, s.z))
-    })
-  }
-
-  private addMover(a: Island, b: Island, seed: number): void {
-    const dir = new THREE.Vector3(b.x - a.x, 0, b.z - a.z).normalize()
-    const half = new THREE.Vector3(1.3, 0.25, 1.3)
-    const from = new THREE.Vector3(a.x, a.top - half.y, a.z).addScaledVector(dir, a.r + half.x + 0.25)
-    const to = new THREE.Vector3(b.x, b.top - half.y, b.z).addScaledVector(dir, -(b.r + half.x + 0.25))
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(half.x * 2, half.y * 2, half.z * 2), flat(new THREE.Color('#f2b84b')))
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(half.x * 2 + 0.02, 0.1, 0.35), glow(new THREE.Color('#ffefb0'), 3))
-    stripe.position.y = half.y - 0.02
-    mesh.add(stripe)
-    mesh.position.copy(from)
-    this.scene.add(mesh)
-    const body = this.physics.addKinematic(mesh, RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z).setFriction(1))
-    const period = Math.max(6, from.distanceTo(to) * 0.9)
-    this.movers.push({ mesh, body, from, to, period, phase: (seed % 5) * 0.7, delta: new THREE.Vector3(), half })
-  }
-
-  private addClouds(random: () => number): void {
-    // Unlit with baked top-to-bottom shading: soft and bright without tripping the bloom threshold.
-    const mat = new THREE.MeshBasicMaterial({ vertexColors: true })
-    for (let i = 0; i < 26; i += 1) {
-      const cloud = new THREE.Group()
-      const puffs = 3 + Math.floor(random() * 4)
-      for (let p = 0; p < puffs; p += 1) {
-        const puff = new THREE.Mesh(shadeCloud(new THREE.IcosahedronGeometry(1.4 + random() * 1.6, 1)), mat)
-        puff.position.set(p * 1.6 - puffs * 0.8, random() * 0.8, (random() - 0.5) * 1.6)
-        puff.scale.y = 0.62
-        cloud.add(puff)
-      }
-      const low = random() < 0.6
-      cloud.position.set((random() - 0.5) * 240, low ? -14 - random() * 12 : 18 + random() * 16, (random() - 0.5) * 200)
-      cloud.scale.setScalar(low ? 2.4 + random() * 2 : 1.2 + random())
-      cloud.userData.speed = 0.6 + random() * 0.8
-      this.clouds.push(cloud)
-      this.scene.add(cloud)
-    }
-  }
-
-  private addDistantIslands(random: () => number): void {
-    for (let i = 0; i < 9; i += 1) {
-      const angle = (i / 9) * Math.PI * 2 + random() * 0.4
-      const dist = 75 + random() * 35
-      const r = 5 + random() * 7
-      const g = new THREE.Group()
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.9, 1.2, 12), flat(PALETTE.grassDark))
-      const under = new THREE.ConeGeometry(r * 0.85, r * 2.2, 9, 2)
-      jitter(under, random, r * 0.12)
-      const rock = new THREE.Mesh(under, flat(PALETTE.rockDark))
-      rock.rotation.x = Math.PI
-      rock.position.y = -r * 1.1 - 0.6
-      g.add(top, rock)
-      g.position.set(Math.cos(angle) * dist, -6 + random() * 22, Math.sin(angle) * dist)
-      this.scene.add(g)
-    }
-  }
+  return current
 }
 
-const materialCache = new Map<string, THREE.Material>()
-function flat(color: THREE.Color): THREE.MeshStandardMaterial {
-  const key = `flat:${color.getHexString()}`
-  let m = materialCache.get(key) as THREE.MeshStandardMaterial | undefined
-  if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.92, metalness: 0 })
-    materialCache.set(key, m)
+// Generated elevations are derived from the seed alone (normalized space), so cache
+// per seed: two courses with the same seed always produce identical terrain.
+const elevationCache = new Map<number, Float32Array>()
+function elevationNodes(seed: number): Float32Array {
+  const cached = elevationCache.get(seed)
+  if (cached) return cached
+  const nodes = elevationGrid(seed)
+  elevationCache.set(seed, nodes)
+  return nodes
+}
+
+/** Bilinear sample of the seeded elevation grid at normalized (u, v), in metres. */
+function seededHeight(u: number, v: number, nodes: Float32Array): number {
+  const x = Math.max(0, Math.min(ELEVATION_COLS - 1, u * (ELEVATION_COLS - 1)))
+  const y = Math.max(0, Math.min(ELEVATION_ROWS - 1, v * (ELEVATION_ROWS - 1)))
+  const i0 = Math.max(0, Math.min(ELEVATION_COLS - 2, Math.floor(x)))
+  const j0 = Math.max(0, Math.min(ELEVATION_ROWS - 2, Math.floor(y)))
+  const fx = x - i0
+  const fy = y - j0
+  const h00 = nodes[j0 * ELEVATION_COLS + i0]
+  const h10 = nodes[j0 * ELEVATION_COLS + i0 + 1]
+  const h01 = nodes[(j0 + 1) * ELEVATION_COLS + i0]
+  const h11 = nodes[(j0 + 1) * ELEVATION_COLS + i0 + 1]
+  return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy
+}
+
+/** Deterministic terrain wobble phases derived from the course seed so two seeds
+ *  produce different (but individually stable) elevation fields. Cached: groundY is
+ *  called in tight loops. */
+const phaseCache = new Map<number, readonly [number, number, number]>()
+function terrainPhases(seed: number): readonly [number, number, number] {
+  const cached = phaseCache.get(seed)
+  if (cached) return cached
+  const random = rng(seed)
+  const phases = [random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2] as const
+  phaseCache.set(seed, phases)
+  return phases
+}
+
+/**
+ * Procedural ground height at a world position: seeded gentle wobble plus a fixed
+ * valley basin plus editor-authored slope zones. Deterministic and finite for any
+ * input (no RNG at query time — phases are cached per seed).
+ */
+export function groundY(x: number, z: number, course: WemblyCourse): number {
+  const [p1, p2, p3] = terrainPhases(course.seed)
+  const base =
+    0.12 * Math.sin(x * 0.068 + p1) +
+    0.17 * Math.cos(z * 0.055 + p2) +
+    0.07 * Math.sin((x + z) * 0.125 + p3)
+  // Seeded generated elevation (spec §6/§9): a smoothed control grid sampled in
+  // normalized space, so resizing the field keeps the same elevation character.
+  const u = course.bounds.width > 0 ? x / course.bounds.width + 0.5 : 0.5
+  const w = course.bounds.depth > 0 ? z / course.bounds.depth + 0.5 : 0.5
+  const generated = seededHeight(u, w, elevationNodes(course.seed))
+  const v = valleyWorld(course)
+  const halfW = (course.valley.width * course.bounds.width) / 2
+  const halfD = (course.valley.depth * course.bounds.depth) / 2
+  const dx = (x - v.x) / halfW
+  const dz = (z - v.z) / halfD
+  const dist = Math.sqrt(dx * dx + dz * dz)
+  const basin = dist < 1 ? (1 - dist * dist) * 0.6 : 0
+  let height = (base + generated) * course.grassHeight - basin
+  // Editor-authored slope zones: smooth bumps/dips stamped as course objects.
+  for (const obj of course.objects) {
+    if (obj.type !== 'slope-zone') continue
+    const zx = toWorldX(obj.transform.x, course)
+    const zz = toWorldZ(obj.transform.z, course)
+    const radius = zoneRadius(obj)
+    const sx = (x - zx) / radius
+    const sz = (z - zz) / radius
+    const d2 = sx * sx + sz * sz
+    if (d2 >= 1) continue
+    const falloff = 1 - d2
+    height += zoneStrength(obj) * falloff * falloff
   }
-  return m
+  return height
 }
 
-export function glow(color: THREE.Color, intensity: number): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity, flatShading: true, roughness: 0.3 })
+/** World-space radius of a slope-zone object (properties.radius, default 8). */
+export function zoneRadius(obj: CourseObject): number {
+  const radius = obj.properties.radius
+  const value = typeof radius === 'number' && Number.isFinite(radius) && radius > 0 ? radius : 8
+  return value
 }
 
-function shadeCloud(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-  const pos = geo.attributes.position
-  geo.computeBoundingBox()
-  const { min, max } = geo.boundingBox!
-  const colors = new Float32Array(pos.count * 3)
-  const top = new THREE.Color('#ffffff')
-  const bottom = new THREE.Color('#c9cfe6')
-  const c = new THREE.Color()
-  for (let i = 0; i < pos.count; i += 1) {
-    c.lerpColors(bottom, top, (pos.getY(i) - min.y) / (max.y - min.y))
-    colors.set([c.r, c.g, c.b], i * 3)
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-  return geo
+/** Peak height change of a slope-zone in metres (properties.strength, clamped ±2.5). */
+export function zoneStrength(obj: CourseObject): number {
+  const raw = obj.properties.strength
+  const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0.6
+  return Math.max(-2.5, Math.min(2.5, value))
 }
 
-/** Displace vertices so primitives read as hand-carved rock, keeping shared seams closed. */
-function jitter(geo: THREE.BufferGeometry, random: () => number, amount: number): void {
-  const pos = geo.attributes.position as THREE.BufferAttribute
-  const offsets = new Map<string, THREE.Vector3>()
-  const v = new THREE.Vector3()
-  for (let i = 0; i < pos.count; i += 1) {
-    v.fromBufferAttribute(pos, i)
-    const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`
-    let o = offsets.get(key)
-    if (!o) {
-      o = new THREE.Vector3((random() - 0.5) * amount, (random() - 0.5) * amount, (random() - 0.5) * amount)
-      offsets.set(key, o)
+/** Gate objects in the authored circuit order (falls back to scene order). */
+export function gatesInOrder(course: WemblyCourse): CourseObject[] {
+  const gates = course.objects.filter(o => o.type === 'gate')
+  if (course.orderedGates.length === 0) return gates
+  const byId = new Map(gates.map(g => [g.id, g]))
+  const ordered: CourseObject[] = []
+  for (const id of course.orderedGates) {
+    const gate = byId.get(id)
+    if (gate) {
+      ordered.push(gate)
+      byId.delete(id)
     }
-    pos.setXYZ(i, v.x + o.x, v.y + o.y, v.z + o.z)
+ 
   }
-  geo.computeVertexNormals()
+  // Append any gates missing from orderedGates so none are dropped.
+  for (const gate of byId.values()) ordered.push(gate)
+  return ordered
+}
+
+/** Deterministic elevation samples for a course seed (used by the editor overlay). */
+export function elevationSamples(course: WemblyCourse, count: number): number[] {
+  const random = rng(course.seed)
+  const samples: number[] = []
+  for (let i = 0; i < count; i += 1) samples.push(random())
+  return samples
 }
