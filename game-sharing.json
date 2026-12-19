@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "title": "Wembly Field Forces",
+  "description": "A funny 3D Croquet field editor where gates, chairs, sacred bicycles, Nap-Man and field forces make every round wonderfully wobbly.",
+  "defaultCaptions": {
+    "x": "Build the Wembly course. Then let the field forces get weird.",
+    "facebook": "Wembly Field Forces · a 3D Croquet editor with a fixed valley and funny obstacles.",
+    "reddit": "I made a Wembly Croquet course editor with Nap-Man and sacred bicycles.",
+    "discord": "Wembly Field Forces: place props, order gates, test the field."
+  },
+  "assets": {
+    "favicon": "assets/favicon.png"
+  }
+}
