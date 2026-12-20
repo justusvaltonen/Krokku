@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { Renderer } from '../engine/renderer'
 import { applyFrustration, abilityStatus, consumeAbilityBooster, createAbilityState, createWrestlingState, disqualifyWrestlers, shouldTriggerWrestling, triggerWrestling, applyWaitVote, type AbilityState, type WrestlingState } from './character-rules'
-import { cloneCourse, createCourseObject, createDefaultCourse, elevationAt, normalizedFromWorld, parseCourse, serializeCourse, snapTransform, validateTreeRoutes, OBJECT_TYPES, type CourseDocument, type CourseObject, type ObjectType } from './course'
+import { cloneCourse, createCourseObject, createDefaultCourse, elevationAt, importCourse, normalizedFromWorld, parseCourse, serializeCourse, snapTransform, validateTreeRoutes, OBJECT_TYPES, type CourseDocument, type CourseObject, type ObjectType } from './course'
 import { CourseScene, type ViewMode } from './course-scene'
 
 const SAVE_KEY = 'wembly.course.v2'
@@ -185,7 +185,14 @@ export class WemblyEditor {
   private changeUI = (event: Event): void => {
     const target = event.target as HTMLInputElement
     if (target.id === 'course-file' && target.files?.[0]) {
-      const reader = new FileReader(); reader.onload = () => { this.course = parseCourse(String(reader.result)); this.history = new History(this.course); this.selectedId = null; this.scene.setCourse(this.course); this.renderUI() }; reader.readAsText(target.files[0])
+      const reader = new FileReader(); reader.onload = () => {
+        try {
+          this.course = importCourse(String(reader.result)); this.history = new History(this.course); this.selectedId = null; this.scene.setCourse(this.course); this.renderUI()
+        } catch (error) {
+          this.toast(`Import failed: ${error instanceof Error ? error.message : 'malformed course file'}`)
+        }
+        target.value = ''
+      }; reader.readAsText(target.files[0])
     }
     if (target.dataset.lock && this.selectedId) this.mutate(() => { const object = this.getSelected(); if (object) object.locked = target.checked || object.type === 'nap-man' })
   }
