@@ -18,7 +18,11 @@ Updated 2026-12-20.
   plus the Freebuff extension `slope-zone`). Both versions validate with
   `shared/course/validate.ts`.
 - **`Stuff-by-freebuff/` is an old snapshot** from commit `8ac7e5f` (before the shared schema
-  wiring). Do not edit it. Use the root files.
+  wiring). Do not edit its code. Use the root files.
+- **Dependency security fixes:** Vite is 8.4.4 in the root, `recovery/` and `Stuff-by-freebuff/`.
+  pnpm overrides pin `fast-uri` 3.1.9 / 4.2.4 and `semver` 7.8.6 so Fastify pulls patched
+  versions. `pnpm audit` finds no known vulnerabilities in the root or in `Stuff-by-freebuff/`;
+  `npm audit` finds none in `recovery/`.
 - **Manus work is paused.** Do not send Manus tasks or trust its changes until the user says
   Manus is ready again.
 
@@ -43,5 +47,5 @@ Updated 2026-12-20.
 - `npm run check-shared` — `shared/` is identical on `officialbranch` and `freebuff-game`.
 - `npm run typecheck`, `npm run test`, `npm run build` — root game checks.
 - `recovery/`: `npm ci`, `npm run typecheck`, `npm run build -- candidate.html`,
-  `npm run smoke -- candidate.html`. Do not expose the recovery Vite dev server (the
-  README warns about its security advisories).
+  `npm run smoke -- candidate.html`.
+- `pnpm audit` (root) and `pnpm audit` in `Stuff-by-freebuff/` — no known vulnerabilities.
