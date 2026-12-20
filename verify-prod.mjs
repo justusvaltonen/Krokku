@@ -2,11 +2,11 @@
 // Boots the built game from `vite preview`, charges and releases a real shot,
 // asserts the turn counter advances and the ball moved, then checks the editor
 // palette + Test Play round-trip. Fails on any console/page error.
-// Usage: vite preview --port 4173 &  URL=http://127.0.0.1:4173 node verify-prod.mjs
+// Usage: WEMBLY_PORT=4100 pnpm preview &  URL=http://127.0.0.1:4100 node verify-prod.mjs
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
 
-const url = process.env.URL ?? 'http://127.0.0.1:4173'
+const url = process.env.URL ?? 'http://127.0.0.1:4100'
 const out = process.env.SHOTS_DIR ?? 'shots-verify'
 mkdirSync(out, { recursive: true })
 

@@ -26,7 +26,7 @@ pnpm smokes
   local port, starts `vite preview --port <port> --strictPort --host 127.0.0.1`
   and stops it afterwards. The old default port 4173 is not needed; on some
   Windows PCs it is blocked. `WEMBLY_PORT=<port> pnpm smokes` forces a specific
-  preview port.
+  preview port. The runner always passes `URL` to each smoke.
 - With no `URL`, the runner also starts a temporary API server on its own free
   port (`server/index.ts` through tsx, in-memory DB, no local DB file). The
   preview proxy points `/api` and `/auth` at it. Both the preview and the API
@@ -49,7 +49,7 @@ pnpm smokes
 | 5 | `verify-jump.mjs` | B7 jump-clearance overlay: threshold label, live inspector edits, top-down view, toggle/deselect hiding, ALWAYS COLLIDES | runner's preview + temporary API |
 | 6 | `verify-route.mjs` | B6/B9 route validation: OPEN → injected wall flips BLOCKED → Test Play refused with reason → removal revalidates → launch | runner's preview + temporary API |
 | 7 | `verify-styles.mjs` | B10/B11 hitting styles: H-cycling through the canonical five, pose/label/hint, identity colours constant, real Whipping shot settles with the style line | runner's preview + temporary API |
-| 8 | `verify-trees.mjs` | B3/B4 trees: all four tree types placed through the real pointer path, editor screenshot, Test Play, draft restore | runner's preview + temporary API (its own default is 5173 — the runner passes `URL`) |
+| 8 | `verify-trees.mjs` | B3/B4 trees: all four tree types placed through the real pointer path, editor screenshot, Test Play, draft restore | runner's preview + temporary API |
 | 9 | `verify-wrestling.mjs` | B8 wrestling at the Big Tree: forced trigger/no-trigger, DQ + vote tally, real shot advances the round, 3/3 wait vote blocks play, event end + reset | runner's preview + temporary API |
 
 ## Running one smoke manually
@@ -62,14 +62,18 @@ URL=http://127.0.0.1:4100 node verify-chairs-clubs.mjs
 ```
 
 `pnpm preview` serves `dist/` on `127.0.0.1` with a free local port. Set
-`WEMBLY_PORT` to force a port (`4100` is only an example; 4173 is blocked on some
-Windows PCs). The preview proxy sends `/api` and `/auth` to port 8787 by default,
-or to `WEMBLY_API` if you set it.
+`WEMBLY_PORT` to force a port (the smokes' fallback URL uses port 4100; 4173 is
+blocked on some Windows PCs). The preview proxy sends `/api` and `/auth` to port
+8787 by default, or to `WEMBLY_API` if you set it.
 
-All preview-based smokes read `URL`:
+All preview-based smokes read `URL`. If `URL` is not set, they use
+`http://127.0.0.1:4100` as a safe fallback (4173 is blocked on some Windows PCs).
+`pnpm preview` picks a free port and prints it, so pass `URL` with that port, or
+start preview with `WEMBLY_PORT=4100`:
 
 ```bash
-URL=http://127.0.0.1:4100 node verify-route.mjs
+WEMBLY_PORT=4100 pnpm preview &
+node verify-route.mjs
 ```
 
 `verify-auth.mjs` needs no preview — it spawns its own API (in-memory DB) and a
