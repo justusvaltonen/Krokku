@@ -1,26 +1,29 @@
 # Version comparison — Freebuff (local) version vs Manus version
 
-Compiled 2026-12-19 after the conflict between the two codebases.
+Compiled 2026-12-19 after the conflict between the two codebases. Updated 2026-12-20.
 This file is for both sides to read. It lists what each version is, and what each
-side has that the other can use.
+side has that the other can use. The comparison below records the two codebases as
+they were on 2026-12-19.
 
 ## Branch and commit facts (GitHub `justusvaltonen/Krokku`)
 
-| Ref | Commit | Contents |
-|---|---|---|
-| `origin/officialbranch` (default, HEAD) | `34a6a6ffc3e9593acb61ac282825aa8c4da088af` | Merge of PR #1: "Merge pull request #1 from justusvaltonen/main" (parents `df134aa` + `d052c13`). **Manus code only.** |
-| `origin/main` | `d052c131a961ae10f3064ad07b0c6810bb29a98c` | "Fix Windows pnpm build wrapper". **Manus code only.** Same content as `officialbranch`, before the merge. |
+| Ref | Contents |
+|---|---|
+| `officialbranch` (default) | Base branch. The playable Freebuff game, editor, accounts server, tests and smokes are at the root. `shared/`, `recovery/`, `docs/` and `Stuff-by-freebuff/` also live here. |
+| `freebuff-game` | Holds the same game for now. `shared/` must stay byte-identical with `officialbranch`. |
 
 History: `df134aa` Initial commit → `cf07867` Import Manus Wembly checkpoint c43ad91
-→ `d052c13` Fix Windows pnpm build wrapper → `34a6a6f` Merge PR #1.
+→ `d052c13` Fix Windows pnpm build wrapper → `34a6a6f` Merge PR #1. After that, the
+Freebuff game was copied to the root of `officialbranch` (commit `1daeb46`); the old
+Manus course editor at the root is replaced but stays in git history (commit `6554938`
+and earlier). The old `main` and `shared-course-schema` branches are deleted.
 
-**Neither remote branch has the Freebuff (my) code.** My version lives only in
-`D:\Krokku` (a plain folder, no git) and is copied into the clone
-`D:\Krokku\Krokku` as uncommitted changes on local `main`.
+The Freebuff work started in `D:\Krokku` (a plain folder, no git). It is now in the
+repo on `officialbranch`. See `shared/DECISIONS.md` for current decisions and open items.
 
 ## The two versions are different products
 
-- **Manus version** (`officialbranch`): a **course editor** for Wembly.
+- **Manus version** (it was on `officialbranch` on 2026-12-19, now in git history): a **course editor** for Wembly.
   `src/main.ts` boots only `WemblyEditor`; the page title is
   "Wembly Field Forces · Course Editor". "Test play" only shows "true forces"
   and a test ball. It does not play a round. The old Sky Cores starter files
@@ -56,7 +59,7 @@ file-by-file merge will not work well; port single pieces instead.
 | Editor `src/editor/` | 3D gizmos (ring / knob rotate + scale), grid snap, valley terrain brush, gate reorder, route validation, jump overlay, Test Play boots the real player mode, JSON save/load/export, REVERT | solid DOM editor, but no real Test Play |
 | `server/` + `src/account.ts` + `src/net/api.ts` | Fastify + SQLite accounts: register, login, forgot/reset, admin, ban, drafts, progress sync, game records | none (localStorage only) |
 | `objectTypes.ts`, `wembly-course.json`, `wrestling-course.json` | one registry for all object types (Freebuff adds `slope-zone`) and test fixture courses | types hard-coded in `course.ts` |
-| Tests and smokes | 263 unit tests, 9 Playwright smokes (`verify-*.mjs`), `run-smokes.mjs`, `npm run verify`, `SMOKES.md`, `BACKLOG.md` | 8 starter-era tests + `tests/preview.test.mjs` |
+| Tests and smokes | 284 unit tests, 9 Playwright smokes (`verify-*.mjs`), `run-smokes.mjs`, `npm run verify`, `SMOKES.md`, `BACKLOG.md` | 8 starter-era tests + `tests/preview.test.mjs` |
 
 ## Course files are compatible
 
@@ -71,6 +74,9 @@ editor. A JSON exported from the Manus editor should load into the Freebuff
 game. (The Freebuff side adds one extra type, `slope-zone`.)
 
 ## Suggested merge plan
+
+Status 2026-12-20: this plan was followed for the base. The Freebuff game is at the
+root of `officialbranch`. The Manus port list is still open; see `shared/DECISIONS.md`.
 
 Use the Freebuff version as the base (it has the playable game, editor, server
 and smokes). Copy in from Manus only what it lacks:

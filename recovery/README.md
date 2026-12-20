@@ -8,7 +8,7 @@ Open `wembly-recovery.html` directly in Chrome. Arrows aim/adjust height; hold a
 
 **Route check**: Edit Course reports the result from the pentagram through the ordered gates to the finish stick. Test Play is disabled only when the live collision rules prove a required target cannot be reached. You can still edit, save and export a blocked draft. Rolling and jump routes found by the grid and sampled Trimmed-grass shots are candidates, not a guarantee of playability. The bounded check can miss narrow gaps, alternative launches and banks; uncertain layouts remain playable. Sized jump logs export their exact clearance and the editor overlay uses the same threshold as gameplay.
 
-**Rebuild and verify**: with Node.js and installed Google Chrome, run `npm ci`, `npm run typecheck`, `npm run build -- candidate.html`, then `npm run smoke -- candidate.html`. After smoke passes, replace `wembly-recovery.html` with the candidate if desired. No dev server is needed; the pinned Vite release has security advisories, so do not expose its dev server.
+**Rebuild and verify**: with Node.js and installed Google Chrome, run `npm ci`, `npm run typecheck`, `npm run build -- candidate.html`, then `npm run smoke -- candidate.html`. After smoke passes, replace `wembly-recovery.html` with the candidate if desired. No dev server is needed. The pinned Vite version is 8.4.4 and `npm audit` finds no known vulnerabilities.
 
 Local checkpoints: `wembly-pre-b6.html` (prior build), `wembly-b6-b9.html` (route validation), and `wembly-b1-transforms.html` (editor transforms), and `wembly-pre-b1-gates.html` (standalone before gate editing). The main file also includes improved target coverage proof and live jump replay verification in `smoke.mjs`.
 
