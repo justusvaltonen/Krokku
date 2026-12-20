@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1b2622" />
+    <title>Wembly — Wrestling Spectacle (3 versions)</title>
+    <meta
+      name="description"
+      content="Three animated wrestling spectacle versions between Ukko and Garden Hippy at the Big Tree, for evaluation and decision."
+    />
+  </head>
+  <body>
+    <canvas id="spectacle"></canvas>
+    <div id="spectacle-ui">
+      <header class="sp-top">
+        <div>
+          <div class="sp-eyebrow">WEMBLY LAB / WRESTLING SPECTACLE</div>
+          <h1>THE BIG TREE SHOWDOWN</h1>
+        </div>
+        <div class="sp-mode" id="sp-mode">VERSION 01 / 03</div>
+      </header>
+
+      <aside class="sp-panel" aria-label="Spectacle versions">
+        <div class="sp-kicker">EVALUATION BUILD · PICK A VERSION</div>
+        <div class="sp-versions" id="sp-versions" role="tablist" aria-label="Wrestling versions"></div>
+        <div class="sp-beat-row">
+          <span id="sp-beat">ENTRANCE</span>
+          <span id="sp-time">0.0 / 10.0 s</span>
+        </div>
+        <div class="sp-progress" aria-hidden="true"><i id="sp-fill"></i></div>
+        <p id="sp-desc"></p>
+        <div class="sp-controls">
+          <button id="sp-toggle" type="button">PAUSE</button>
+          <button id="sp-restart" type="button">RESTART</button>
+        </div>
+        <div class="sp-hint">KEYS <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> SWITCH · <kbd>SPACE</kbd> PAUSE · <kbd>R</kbd> RESTART</div>
+      </aside>
+
+      <footer class="sp-footer">
+        <span class="sp-dot green"></span> UKKO
+        <span class="sp-vs">VS</span>
+        <span class="sp-dot gold"></span> GARDEN HIPPY
+        <span class="sp-note">— non-graphic backyard comedy at the Big Tree</span>
+      </footer>
+    </div>
+    <script type="module" src="/src/wrestling-spectacle/main.ts"></script>
+  </body>
+</html>

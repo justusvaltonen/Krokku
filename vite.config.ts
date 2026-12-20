@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 
 // Dev proxy: the account API and OAuth callbacks are same-origin in the
@@ -12,6 +13,14 @@ export default defineConfig({
     proxy: {
       '/api': apiTarget,
       '/auth': apiTarget,
+    },
+  },
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve(process.cwd(), 'index.html'),
+        'wrestling-spectacle': resolve(process.cwd(), 'wrestling-spectacle.html'),
+      },
     },
   },
   test: {
