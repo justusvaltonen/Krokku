@@ -12,7 +12,7 @@ Updated 2026-12-20.
   (commit `6554938` and earlier). The standalone recovery build stays in `recovery/` in its
   own folder and does not touch the root build.
 - **`freebuff-game` stays for now.** It holds the same game. Keep `shared/` byte-identical on
-  `officialbranch` and `freebuff-game`. Check it with `npm run check-shared`.
+  `officialbranch` and `freebuff-game`. Check it with `pnpm check-shared`.
   The old `shared-course-schema` and `main` branches are deleted.
 - **Course file format:** one schema in `shared/course/` (version 2; 10 shared object types
   plus the Freebuff extension `slope-zone`). Both versions validate with
@@ -22,7 +22,11 @@ Updated 2026-12-20.
 - **Dependency security fixes:** Vite is 8.4.4 in the root and in `recovery/`.
   pnpm overrides pin `fast-uri` 3.1.9 / 4.2.4 and `semver` 7.8.6 so Fastify pulls patched
   versions. `pnpm audit` finds no known vulnerabilities in the root;
-  `npm audit` finds none in `recovery/`.
+  the audit in `recovery/` finds none.
+- **Build and publish path: root `pnpm build`.** `pnpm build` runs `tsc` and `vite build`
+  into `dist/`. CI, `pnpm preview` and the browser smokes use that output. Do not use the
+  old Manus sharing build (`scripts/manus-game-sharing/build.mjs`); it is not wired to a
+  script and stays only as history for now.
 - **Manus work is paused.** Do not send Manus tasks or trust its changes until the user says
   Manus is ready again.
 
@@ -32,21 +36,18 @@ Updated 2026-12-20.
    Manus rules use a 42-second timer. Choose one.
 2. **Editor:** keep the Freebuff editor (`src/editor/`), or port ideas from `recovery/` and
    the old Manus editor. `recovery/` stays standalone until this is decided.
-3. **Build and publish path:** the root uses `npm run build` (`tsc` + `vite build`). The
-   Manus sharing build (`scripts/manus-game-sharing/build.mjs`) is still in the tree but not
-   wired to a script. Choose the publish path.
-4. **Release branch and deploy:** no release branch and no deploy target yet. The accounts
+3. **Release branch and deploy:** no release branch and no deploy target yet. The accounts
    server is local only.
-5. **Port from Manus later:** fonts and i18n, sound, touch and gamepad input, menu screens,
+4. **Port from Manus later:** fonts and i18n, sound, touch and gamepad input, menu screens,
    `character-rules.ts` (Ukko grass ability, currency, frustration, boosters) and the tuning
    panel.
-6. **Clean-up:** remove `freebuff-game` when the root is stable. `Stuff-by-freebuff/` is
+5. **Clean-up:** remove `freebuff-game` when the root is stable. `Stuff-by-freebuff/` is
 already removed.
 
 ## How to check
 
-- `npm run check-shared` — `shared/` is identical on `officialbranch` and `freebuff-game`.
-- `npm run typecheck`, `npm run test`, `npm run build` — root game checks.
+- `pnpm check-shared` — `shared/` is identical on `officialbranch` and `freebuff-game`.
+- `pnpm typecheck`, `pnpm test`, `pnpm build` — root game checks.
 - `recovery/`: `npm ci`, `npm run typecheck`, `npm run build -- candidate.html`,
   `npm run smoke -- candidate.html`.
 - `pnpm audit` (root) — no known vulnerabilities.
