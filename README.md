@@ -63,7 +63,6 @@ The preview server must use `127.0.0.1`; do not expose a dev server to a network
 | `verify-*.mjs`, `run-smokes.mjs` | Playwright browser smokes |
 | `recovery/` | Standalone Wembly Recovery editor build; see [recovery/README.md](recovery/README.md) |
 | `docs/` | Architecture diagram and [VERSION-COMPARE.md](docs/VERSION-COMPARE.md) (history of the Manus and Freebuff codebases) |
-| `Stuff-by-freebuff/` | Old snapshot from before the shared schema work. Do not edit it for development; only its dependency files were updated to close security alerts |
 
 ## Accounts server
 

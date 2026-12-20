@@ -9,7 +9,7 @@ they were on 2026-12-19.
 
 | Ref | Contents |
 |---|---|
-| `officialbranch` (default) | Base branch. The playable Freebuff game, editor, accounts server, tests and smokes are at the root. `shared/`, `recovery/`, `docs/` and `Stuff-by-freebuff/` also live here. |
+| `officialbranch` (default) | Base branch. The playable Freebuff game, editor, accounts server, tests and smokes are at the root. `shared/`, `recovery/` and `docs/` also live here. |
 | `freebuff-game` | Holds the same game for now. `shared/` must stay byte-identical with `officialbranch`. |
 
 History: `df134aa` Initial commit → `cf07867` Import Manus Wembly checkpoint c43ad91

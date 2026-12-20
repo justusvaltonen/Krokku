@@ -17,11 +17,11 @@ Updated 2026-12-20.
 - **Course file format:** one schema in `shared/course/` (version 2; 10 shared object types
   plus the Freebuff extension `slope-zone`). Both versions validate with
   `shared/course/validate.ts`.
-- **`Stuff-by-freebuff/` is an old snapshot** from commit `8ac7e5f` (before the shared schema
-  wiring). Do not edit its code. Use the root files.
-- **Dependency security fixes:** Vite is 8.4.4 in the root, `recovery/` and `Stuff-by-freebuff/`.
+- **`Stuff-by-freebuff/` is removed.** It was an old snapshot from commit `8ac7e5f` (before
+  the shared schema wiring). It is still in git history; use the root files.
+- **Dependency security fixes:** Vite is 8.4.4 in the root and in `recovery/`.
   pnpm overrides pin `fast-uri` 3.1.9 / 4.2.4 and `semver` 7.8.6 so Fastify pulls patched
-  versions. `pnpm audit` finds no known vulnerabilities in the root or in `Stuff-by-freebuff/`;
+  versions. `pnpm audit` finds no known vulnerabilities in the root;
   `npm audit` finds none in `recovery/`.
 - **Manus work is paused.** Do not send Manus tasks or trust its changes until the user says
   Manus is ready again.
@@ -40,7 +40,8 @@ Updated 2026-12-20.
 5. **Port from Manus later:** fonts and i18n, sound, touch and gamepad input, menu screens,
    `character-rules.ts` (Ukko grass ability, currency, frustration, boosters) and the tuning
    panel.
-6. **Clean-up:** remove `Stuff-by-freebuff/` and `freebuff-game` when the root is stable.
+6. **Clean-up:** remove `freebuff-game` when the root is stable. `Stuff-by-freebuff/` is
+already removed.
 
 ## How to check
 
@@ -48,4 +49,4 @@ Updated 2026-12-20.
 - `npm run typecheck`, `npm run test`, `npm run build` — root game checks.
 - `recovery/`: `npm ci`, `npm run typecheck`, `npm run build -- candidate.html`,
   `npm run smoke -- candidate.html`.
-- `pnpm audit` (root) and `pnpm audit` in `Stuff-by-freebuff/` — no known vulnerabilities.
+- `pnpm audit` (root) — no known vulnerabilities.
