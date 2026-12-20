@@ -1,0 +1,125 @@
+{
+  "description": "Shared good and bad course files. Each bad file has exactly one defect. `codes` lists the error codes both validators must return.",
+  "cases": [
+    {
+      "file": "good/minimal.json",
+      "ok": true,
+      "codes": []
+    },
+    {
+      "file": "good/freebuff-all-types.json",
+      "ok": true,
+      "codes": []
+    },
+    {
+      "file": "good/manus-all-types.json",
+      "ok": true,
+      "codes": []
+    },
+    {
+      "file": "bad/root-not-object.json",
+      "ok": false,
+      "codes": [
+        "type"
+      ]
+    },
+    {
+      "file": "bad/wrong-version.json",
+      "ok": false,
+      "codes": [
+        "const"
+      ]
+    },
+    {
+      "file": "bad/missing-bounds.json",
+      "ok": false,
+      "codes": [
+        "required"
+      ]
+    },
+    {
+      "file": "bad/bad-bounds.json",
+      "ok": false,
+      "codes": [
+        "minimum"
+      ]
+    },
+    {
+      "file": "bad/bad-grassheight.json",
+      "ok": false,
+      "codes": [
+        "maximum"
+      ]
+    },
+    {
+      "file": "bad/valley-not-fixed.json",
+      "ok": false,
+      "codes": [
+        "const"
+      ]
+    },
+    {
+      "file": "bad/unknown-object-type.json",
+      "ok": false,
+      "codes": [
+        "enum"
+      ]
+    },
+    {
+      "file": "bad/missing-transform-field.json",
+      "ok": false,
+      "codes": [
+        "required"
+      ]
+    },
+    {
+      "file": "bad/position-out-of-range.json",
+      "ok": false,
+      "codes": [
+        "maximum"
+      ]
+    },
+    {
+      "file": "bad/bad-scale.json",
+      "ok": false,
+      "codes": [
+        "exclusiveMinimum"
+      ]
+    },
+    {
+      "file": "bad/bad-property-value.json",
+      "ok": false,
+      "codes": [
+        "type"
+      ]
+    },
+    {
+      "file": "bad/duplicate-id.json",
+      "ok": false,
+      "codes": [
+        "unique-id"
+      ]
+    },
+    {
+      "file": "bad/gate-order-unknown.json",
+      "ok": false,
+      "codes": [
+        "gate-order-unknown"
+      ]
+    },
+    {
+      "file": "bad/gate-order-not-gate.json",
+      "ok": false,
+      "codes": [
+        "gate-order-not-gate"
+      ]
+    },
+    {
+      "file": "bad/gate-order-missing.json",
+      "ok": false,
+      "codes": [
+        "gate-order-missing"
+      ]
+    }
+  ]
+}

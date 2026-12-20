@@ -1,0 +1,32 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Browser smoke screenshots and run logs
+shots/
+shots-verify/
+*.log
+
+# Local copies and deploy artefacts (not part of the source tree)
+Krokku/
+Krokku-restored/
+manus-deploy-*/
+.manus-webdev/
+
+# Local server state — the SQLite database and any local runtime logs
+server/data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Binary media and documents (design sheets, videos, archives, PDFs, fonts)
+*.png
+*.jpg
+*.jpeg
+*.mp4
+*.zip
+*.pdf
+*.ttf
+*.woff2

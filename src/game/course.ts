@@ -1,3 +1,5 @@
+import { formatCourseIssues, validateCourseFile } from '../../shared/course/validate'
+
 export type ObjectType = 'gate' | 'chair' | 'bicycle' | 'crate' | 'rock' | 'nap-man' | 'fallen-tree' | 'fallen-tree-with-jump' | 'big-tree' | 'small-tree'
 
 export type Transform = {
@@ -214,6 +216,20 @@ export function serializeCourse(course: CourseDocument): string {
 
 export function parseCourse(raw: string): CourseDocument {
   try { return validateCourse(JSON.parse(raw)) } catch { return createDefaultCourse() }
+}
+
+/** Strict check against the shared course schema (`shared/course/`). Returns readable issue lines. */
+export function checkCourseFile(input: unknown): string[] {
+  return validateCourseFile(input).errors.map(error => `${error.path || '/'}: ${error.message}`)
+}
+
+/** Import a course file strictly: throws a readable error when the file breaks the shared schema. */
+export function importCourse(raw: string): CourseDocument {
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { throw new Error('course file is not valid JSON') }
+  const result = validateCourseFile(parsed)
+  if (!result.ok) throw new Error(`course file is not valid (${formatCourseIssues(result.errors)})`)
+  return validateCourse(parsed)
 }
 
 function distanceToSegment(point: Vec2, a: Vec2, b: Vec2): number {
