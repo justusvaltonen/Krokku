@@ -7,7 +7,7 @@ Screenshots land in [`shots-verify/`](shots-verify/).
 ## The standard verification run (one command)
 
 ```bash
-npm run verify
+pnpm verify
 ```
 
 That is the runbook order end-to-end: **typecheck (client + server) → full test
@@ -17,22 +17,24 @@ suite → production build → all smokes**. Any step failing fails the command
 Suite only (when `dist/` already exists):
 
 ```bash
-npm run smokes
+pnpm smokes
 ```
 
 `run-smokes.mjs` behaviour:
 
-- Target is `URL` (default `http://127.0.0.1:4173`). If no `URL` was passed and
-  the default preview isn't reachable, the runner starts
-  `vite preview --port <port> --strictPort --host 127.0.0.1` itself and stops
-  **only what it started** — a pre-existing server (yours) is left running.
-  `WEMBLY_PORT=4188 npm run smokes` cold-runs the suite on a different port
-  (useful when 4173 is already taken by something you don't own).
-- An already-running target is reused **as-is** — if that turns out to be a
-  vite **dev** server (sources, not `dist`), the runner prints a WARNING saying
-  so. For a guaranteed built-bundle run, use `WEMBLY_PORT=<free port>` or point
-  `URL` at `npm run preview` output.
-- It requires `dist/index.html` (run `npm run build` first).
+- Target is `URL` if you pass it. Otherwise the runner asks the OS for a free
+  local port, starts `vite preview --port <port> --strictPort --host 127.0.0.1`
+  and stops it afterwards. The old default port 4173 is not needed; on some
+  Windows PCs it is blocked. `WEMBLY_PORT=<port> pnpm smokes` forces a specific
+  preview port.
+- With no `URL`, the runner also starts a temporary API server on its own free
+  port (`server/index.ts` through tsx, in-memory DB, no local DB file). The
+  preview proxy points `/api` and `/auth` at it. Both the preview and the API
+  stop when the run ends. You do not need to start `pnpm server` first.
+- If you pass `URL`, no temporary preview or API starts. The server at `URL`
+  must serve the built bundle and its own API. If that turns out to be a vite
+  **dev** server (sources, not `dist`), the runner prints a WARNING.
+- It requires `dist/index.html` (run `pnpm build` first).
 - Every smoke runs even after a failure (no fail-fast); the run ends with a
   PASS/FAIL + duration summary per file and exits **1** if anything failed.
 
@@ -41,27 +43,32 @@ npm run smokes
 | # | Smoke | Verifies | Needs |
 |---|-------|----------|-------|
 | 1 | `verify-auth.mjs` | P1.5 accounts: register/login/forgot/reset, progress + game records, drafts, admin ban/unban, Google disabled-note, offline degradation | **Own stack** — spawns its own API + Vite dev; ports **5601 + 8891** must be free |
-| 2 | `verify-prod.mjs` | Production bundle: real shot + turn counter, ball motion, editor palette + Test Play round-trip | preview at `URL` |
-| 3 | `verify-club.mjs` | B5 full-club presentation: nameplate colours, active club out, roster stowed, windup → drive-through | preview at `URL` |
-| 4 | `verify-chairs-clubs.mjs` | P2: chairs + clubs against the **rebuilt editor build** — palette pointer placement, ROUTE OPEN, Test Play boots the draft, chair moves-once/bank contract in the live loop, club presentation, BACK TO EDITOR round-trip | preview at `URL` |
-| 5 | `verify-jump.mjs` | B7 jump-clearance overlay: threshold label, live inspector edits, top-down view, toggle/deselect hiding, ALWAYS COLLIDES | preview at `URL` |
-| 6 | `verify-route.mjs` | B6/B9 route validation: OPEN → injected wall flips BLOCKED → Test Play refused with reason → removal revalidates → launch | preview at `URL` |
-| 7 | `verify-styles.mjs` | B10/B11 hitting styles: H-cycling through the canonical five, pose/label/hint, identity colours constant, real Whipping shot settles with the style line | preview at `URL` |
-| 8 | `verify-trees.mjs` | B3/B4 trees: all four tree types placed through the real pointer path, editor screenshot, Test Play, draft restore | preview at `URL` (its own default is 5173 — the runner passes `URL`) |
-| 9 | `verify-wrestling.mjs` | B8 wrestling at the Big Tree: forced trigger/no-trigger, DQ + vote tally, real shot advances the round, 3/3 wait vote blocks play, event end + reset | preview at `URL` |
+| 2 | `verify-prod.mjs` | Production bundle: real shot + turn counter, ball motion, editor palette + Test Play round-trip | runner's preview + temporary API |
+| 3 | `verify-club.mjs` | B5 full-club presentation: nameplate colours, active club out, roster stowed, windup → drive-through | runner's preview + temporary API |
+| 4 | `verify-chairs-clubs.mjs` | P2: chairs + clubs against the **rebuilt editor build** — palette pointer placement, ROUTE OPEN, Test Play boots the draft, chair moves-once/bank contract in the live loop, club presentation, BACK TO EDITOR round-trip | runner's preview + temporary API |
+| 5 | `verify-jump.mjs` | B7 jump-clearance overlay: threshold label, live inspector edits, top-down view, toggle/deselect hiding, ALWAYS COLLIDES | runner's preview + temporary API |
+| 6 | `verify-route.mjs` | B6/B9 route validation: OPEN → injected wall flips BLOCKED → Test Play refused with reason → removal revalidates → launch | runner's preview + temporary API |
+| 7 | `verify-styles.mjs` | B10/B11 hitting styles: H-cycling through the canonical five, pose/label/hint, identity colours constant, real Whipping shot settles with the style line | runner's preview + temporary API |
+| 8 | `verify-trees.mjs` | B3/B4 trees: all four tree types placed through the real pointer path, editor screenshot, Test Play, draft restore | runner's preview + temporary API (its own default is 5173 — the runner passes `URL`) |
+| 9 | `verify-wrestling.mjs` | B8 wrestling at the Big Tree: forced trigger/no-trigger, DQ + vote tally, real shot advances the round, 3/3 wait vote blocks play, event end + reset | runner's preview + temporary API |
 
 ## Running one smoke manually
 
 ```bash
-npm run build                # smokes test the built bundle, not the dev server
-npm run preview &            # serves dist/ on http://127.0.0.1:4173
-node verify-chairs-clubs.mjs
+pnpm build                  # smokes test the built bundle, not the dev server
+pnpm server &               # API on http://127.0.0.1:8787 (set DB_PATH=:memory: to skip the DB file)
+node node_modules/vite/bin/vite.js preview --port 4100 --strictPort --host 127.0.0.1 &
+URL=http://127.0.0.1:4100 node verify-chairs-clubs.mjs
 ```
+
+Pick any free port for the preview (4100 is only an example; 4173 is blocked on
+some Windows PCs). The preview proxy sends `/api` and `/auth` to port 8787 by
+default, or to `WEMBLY_API` if you set it.
 
 All preview-based smokes read `URL`:
 
 ```bash
-URL=http://127.0.0.1:5199 node verify-route.mjs
+URL=http://127.0.0.1:4100 node verify-route.mjs
 ```
 
 `verify-auth.mjs` needs no preview — it spawns its own API (in-memory DB) and a
@@ -77,12 +84,14 @@ fix — screenshots are overwritten in `shots-verify/`.
 
 ## Legacy
 
-`npm run smoke` (`smoke.mjs`) is the pre-modular flat-build walker (old menu
-layout, EN/ZH). It is **not** part of `npm run verify`; `verify-prod.mjs` is
+`pnpm smoke` (`smoke.mjs`) is the pre-modular flat-build walker (old menu
+layout, EN/ZH). It is **not** part of `pnpm verify`; `verify-prod.mjs` is
 its successor for the current bundle.
 
 ## Prerequisites
 
-- `npm install` (or pnpm; `packageManager: pnpm@10.18.0`) once.
-- Playwright browser once: `npx playwright install chromium`.
-- Free ports: **4173** (or your `URL`), **5601 + 8891** for `verify-auth.mjs`.
+- `pnpm install` once.
+- Playwright browser once: `pnpm exec playwright install chromium`.
+- Free ports: the runner picks two free ports itself (preview and API);
+  `WEMBLY_PORT` overrides the preview port. `verify-auth.mjs` needs **5601 +
+  8891** free.
