@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/justusvaltonen/Krokku/shared/course/course.schema.json",
+  "title": "Wembly course file",
+  "description": "One course file for the Wembly croquet game. Both the Freebuff game/editor and the Manus editor read and write this format. Positions are normalized 0..1 over the field bounds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "bounds", "seed", "grassHeight", "valley", "objects", "orderedGates"],
+  "properties": {
+    "version": { "const": 2, "description": "Course file format version. Always 2." },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "depth"],
+      "properties": {
+        "width": { "type": "number", "minimum": 40, "maximum": 400 },
+        "depth": { "type": "number", "minimum": 40, "maximum": 400 }
+      }
+    },
+    "seed": { "type": "integer", "minimum": 0 },
+    "grassHeight": { "type": "number", "minimum": 0, "maximum": 2 },
+    "valley": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "z", "width", "depth", "fixed"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "z": { "type": "number", "minimum": 0, "maximum": 1 },
+        "width": { "type": "number", "minimum": 0.05, "maximum": 2 },
+        "depth": { "type": "number", "minimum": 0.05, "maximum": 2 },
+        "fixed": { "const": true, "description": "The Wembly valley is always fixed." }
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "label", "locked", "transform", "properties"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Unique in the course." },
+          "type": {
+            "enum": [
+              "gate",
+              "chair",
+              "bicycle",
+              "crate",
+              "rock",
+              "nap-man",
+              "fallen-tree",
+              "fallen-tree-with-jump",
+              "big-tree",
+              "small-tree",
+              "slope-zone"
+            ],
+            "description": "The first ten types are shared by both versions. slope-zone is a Freebuff extension: Manus readers skip it."
+          },
+          "label": { "type": "string", "maxLength": 64 },
+          "locked": { "type": "boolean" },
+          "transform": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["x", "y", "z", "rotationY", "scale"],
+            "properties": {
+              "x": { "type": "number", "minimum": 0, "maximum": 1 },
+              "y": { "type": "number", "description": "World-space height in metres." },
+              "z": { "type": "number", "minimum": 0, "maximum": 1 },
+              "rotationY": { "type": "number" },
+              "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 3 }
+            }
+          },
+          "properties": {
+            "type": "object",
+            "description": "Free-form object properties. Keys are owned by each type and may differ between versions; values are simple JSON values only.",
+            "additionalProperties": { "type": ["string", "number", "boolean"] }
+          }
+        }
+      }
+    },
+    "orderedGates": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Gate ids in play order. It must name every gate object exactly once and no other object. Extra rules are checked by validate.ts."
+    }
+  }
+}

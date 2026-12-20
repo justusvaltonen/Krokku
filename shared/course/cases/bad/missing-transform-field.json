@@ -1,0 +1,56 @@
+{
+  "version": 2,
+  "name": "Wembly",
+  "bounds": {
+    "width": 120,
+    "depth": 80
+  },
+  "seed": 7314,
+  "grassHeight": 0.95,
+  "valley": {
+    "x": 0.5,
+    "z": 0.53,
+    "width": 0.68,
+    "depth": 0.78,
+    "fixed": true
+  },
+  "objects": [
+    {
+      "id": "gate-1",
+      "type": "gate",
+      "label": "gate-1",
+      "locked": false,
+      "transform": {
+        "x": 0.5,
+        "y": 0,
+        "z": 0.3,
+        "rotationY": 0,
+        "scale": 1
+      },
+      "properties": {
+        "width": 3.2,
+        "height": 2.8,
+        "order": 1,
+        "collision": "pass-through"
+      }
+    },
+    {
+      "id": "crate-1",
+      "type": "crate",
+      "label": "crate-1",
+      "locked": false,
+      "transform": {
+        "x": 0.6,
+        "y": 0,
+        "z": 0.6,
+        "rotationY": 0
+      },
+      "properties": {
+        "collision": "solid"
+      }
+    }
+  ],
+  "orderedGates": [
+    "gate-1"
+  ]
+}
