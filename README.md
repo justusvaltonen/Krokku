@@ -22,8 +22,8 @@ the game opens the editor too. Drafts stay in `sessionStorage`, so Test Play use
 draft you just edited.
 
 Open `http://localhost:5173/wrestling-spectacle.html` (or `/wrestling-spectacle.html`
-after `pnpm preview`) to compare three animated Ukko vs Garden Hippy wrestling
-versions. Keys `1`, `2` and `3` switch versions; `Space` pauses and `R` restarts.
+after `pnpm preview`) to compare five animated Ukko vs Garden Hippy wrestling
+versions. Keys `1` to `5` switch versions; `Space` pauses and `R` restarts.
 
 ## Controls (play mode)
 
@@ -65,7 +65,7 @@ The preview server must use `127.0.0.1`; do not expose a dev server to a network
 | `shared/` | Shared course schema (`shared/course/`) and [DECISIONS.md](shared/DECISIONS.md) |
 | `tests/` | Vitest unit tests for game rules, editor logic, schema and server |
 | `verify-*.mjs`, `run-smokes.mjs` | Playwright browser smokes |
-| `wrestling-spectacle.html`, `src/wrestling-spectacle/` | Three animated wrestling versions for evaluation |
+| `wrestling-spectacle.html`, `src/wrestling-spectacle/` | Five animated wrestling versions for evaluation |
 | `recovery/` | Standalone Wembly Recovery editor build; see [recovery/README.md](recovery/README.md) |
 | `docs/` | Architecture diagram and [VERSION-COMPARE.md](docs/VERSION-COMPARE.md) (history of the Manus and Freebuff codebases) |
 

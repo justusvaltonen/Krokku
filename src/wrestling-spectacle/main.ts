@@ -1,7 +1,7 @@
 import './spectacle.css'
 import * as THREE from 'three'
 import { makeMaterial, makeTextSprite } from '../game/render'
-import { createWrestler } from './puppet'
+import { createWrestler, shadowed } from './puppet'
 import {
   SPECTACLE_IDS,
   SPECTACLE_VERSIONS,
@@ -74,16 +74,36 @@ const LOOKS: Record<SpectacleId, Look> = {
     ground: 0x3f5341,
     ring: 0.52,
   },
-}
-
-function shadowed<T extends THREE.Object3D>(object: T): T {
-  object.traverse(node => {
-    if (node instanceof THREE.Mesh) {
-      node.castShadow = true
-      node.receiveShadow = true
-    }
-  })
-  return object
+  forgotten: {
+    background: 0xe3b27c,
+    fog: 0xe8bd8c,
+    fogNear: 20,
+    fogFar: 55,
+    hemiSky: 0xfff0cc,
+    hemiGround: 0x3a5446,
+    hemi: 2.15,
+    sun: 3.2,
+    sunColor: 0xffe9bf,
+    sunPos: [7, 13, 10],
+    spotlight: 0,
+    ground: 0x6e9a51,
+    ring: 0.58,
+  },
+  finishers: {
+    background: 0x9fc6d8,
+    fog: 0xafd2e0,
+    fogNear: 20,
+    fogFar: 55,
+    hemiSky: 0xf4fbff,
+    hemiGround: 0x3b5648,
+    hemi: 2.2,
+    sun: 3.1,
+    sunColor: 0xfff4d6,
+    sunPos: [-6, 14, 8],
+    spotlight: 0,
+    ground: 0x74a35a,
+    ring: 0.62,
+  },
 }
 
 function createBigTreeProp(): THREE.Group {
@@ -240,6 +260,25 @@ function createTorches(): { group: THREE.Group; lights: THREE.PointLight[] } {
   return { group, lights }
 }
 
+function createCornerPost(): THREE.Group {
+  const group = new THREE.Group()
+  group.position.set(3.5, 0, 0)
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.55, 10), makeMaterial(0x3b4a6b, 0.8))
+  pole.position.y = 1.275
+  group.add(pole)
+  const padColors = [0xffd35c, 0xf1785f, 0xfff5d4]
+  padColors.forEach((color, index) => {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.62), makeMaterial(color, 0.75))
+    pad.position.set(-0.16, 0.62 + index * 0.46, 0)
+    group.add(pad)
+  })
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.14, 10), makeMaterial(0xd94f3d, 0.7))
+  cap.position.y = 2.6
+  group.add(cap)
+  shadowed(group)
+  return group
+}
+
 function createShrubs(): THREE.Group {
   const group = new THREE.Group()
   const positions: [number, number, number][] = [
@@ -330,6 +369,8 @@ const sprinkleProps = createFlowers()
 scene.add(sprinkleProps)
 const { group: grudgeProps, lights: torchLights } = createTorches()
 scene.add(grudgeProps)
+const forgottenProps = createCornerPost()
+scene.add(forgottenProps)
 
 const ukko = createWrestler('ukko')
 const hippy = createWrestler('garden-hippy')
@@ -448,9 +489,10 @@ function updateLook(id: SpectacleId): void {
   spotlight.intensity = look.spotlight
   groundMaterial.color.setHex(look.ground)
   ringMaterial.opacity = look.ring
-  classicProps.visible = id === 'classic'
+  classicProps.visible = id === 'classic' || id === 'forgotten' || id === 'finishers'
   sprinkleProps.visible = id === 'sprinkle'
   grudgeProps.visible = id === 'grudge'
+  forgottenProps.visible = id === 'forgotten' || id === 'finishers'
   for (const light of torchLights) light.intensity = id === 'grudge' ? 20 : 0
 }
 
@@ -476,7 +518,7 @@ function setVersion(id: SpectacleId): void {
   playing = true
   updateLook(id)
   updateButtonState()
-  modeEl.textContent = `VERSION ${version.number} / 03`
+  modeEl.textContent = `VERSION ${version.number} / ${String(SPECTACLE_VERSIONS.length).padStart(2, '0')}`
   descEl.textContent = version.description
   if (window.location.hash !== `#${id}`) {
     window.history.replaceState(null, '', `#${id}`)
@@ -503,29 +545,32 @@ for (const item of SPECTACLE_VERSIONS) {
   versionsEl.appendChild(button)
 }
 
-toggleBtn.addEventListener('click', () => {
+function togglePlay(): void {
   playing = !playing
   updateUi()
-})
-restartBtn.addEventListener('click', () => {
+}
+
+function restart(): void {
   currentTime = 0
   playing = true
   updateUi()
-})
+}
+
+toggleBtn.addEventListener('click', togglePlay)
+restartBtn.addEventListener('click', restart)
 
 window.addEventListener('keydown', event => {
   if (event.code === 'Digit1') setVersion('classic')
   else if (event.code === 'Digit2') setVersion('sprinkle')
   else if (event.code === 'Digit3') setVersion('grudge')
+  else if (event.code === 'Digit4') setVersion('forgotten')
+  else if (event.code === 'Digit5') setVersion('finishers')
   else if (event.code === 'Space') {
     if (event.target instanceof HTMLButtonElement) return
     event.preventDefault()
-    playing = !playing
-    updateUi()
+    togglePlay()
   } else if (event.code === 'KeyR') {
-    currentTime = 0
-    playing = true
-    updateUi()
+    restart()
   }
 })
 
@@ -595,5 +640,4 @@ function renderFrame(now: number): void {
   requestAnimationFrame(renderFrame)
 }
 
-updateLook(currentId)
 requestAnimationFrame(renderFrame)

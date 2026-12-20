@@ -16,7 +16,7 @@ export type WrestlerRig = {
   playerId: string
 }
 
-function shadowed<T extends THREE.Object3D>(object: T): T {
+export function shadowed<T extends THREE.Object3D>(object: T): T {
   object.traverse(node => {
     if (node instanceof THREE.Mesh) {
       node.castShadow = true
