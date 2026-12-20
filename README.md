@@ -36,7 +36,7 @@ draft you just edited.
 ```bash
 pnpm dev             # Vite dev server with the API proxy
 pnpm build           # tsc + vite build to dist/
-pnpm preview         # serve dist/ on http://127.0.0.1:4173
+pnpm preview         # serve dist/ on 127.0.0.1 with a free port (WEMBLY_PORT to force one)
 pnpm typecheck       # client and server TypeScript
 pnpm test            # 284 unit tests (Vitest)
 pnpm smokes          # 9 Playwright browser smokes against dist/

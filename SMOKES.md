@@ -57,13 +57,14 @@ pnpm smokes
 ```bash
 pnpm build                  # smokes test the built bundle, not the dev server
 pnpm server &               # API on http://127.0.0.1:8787 (set DB_PATH=:memory: to skip the DB file)
-node node_modules/vite/bin/vite.js preview --port 4100 --strictPort --host 127.0.0.1 &
+WEMBLY_PORT=4100 pnpm preview &   # pnpm preview alone picks a free port and prints its URL
 URL=http://127.0.0.1:4100 node verify-chairs-clubs.mjs
 ```
 
-Pick any free port for the preview (4100 is only an example; 4173 is blocked on
-some Windows PCs). The preview proxy sends `/api` and `/auth` to port 8787 by
-default, or to `WEMBLY_API` if you set it.
+`pnpm preview` serves `dist/` on `127.0.0.1` with a free local port. Set
+`WEMBLY_PORT` to force a port (`4100` is only an example; 4173 is blocked on some
+Windows PCs). The preview proxy sends `/api` and `/auth` to port 8787 by default,
+or to `WEMBLY_API` if you set it.
 
 All preview-based smokes read `URL`:
 
