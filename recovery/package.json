@@ -1,0 +1,17 @@
+{
+  "name": "wembly-recovery",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@types/three": "0.186.0",
+    "playwright": "1.63.0",
+    "three": "0.186.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --types vite/client src/main.ts",
+    "build": "node build.mjs",
+    "smoke": "node smoke.mjs"
+  }
+}
