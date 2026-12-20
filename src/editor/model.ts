@@ -7,6 +7,7 @@
  */
 
 import { loadCourse, toNormalizedX, toNormalizedZ, toWorldX, toWorldZ } from '../game/world'
+import { assertValidCourseFile } from '../game/courseSchema'
 import type { WemblyCourse } from '../game/world'
 import { OBJECT_SPECS, PALETTE } from '../game/objectTypes'
 import type { CourseObjectType } from '../game/objectTypes'
@@ -339,7 +340,9 @@ export function exportCourse(state: EditorState): string {
 
 /** Parse + normalize an imported course. Throws on malformed input (surfaced by caller). */
 export function importCourse(state: EditorState, json: string): EditorState {
-  const doc = loadCourse(JSON.parse(json))
+  const raw: unknown = JSON.parse(json)
+  assertValidCourseFile(raw)
+  const doc = loadCourse(raw)
   const after = withDoc(state, doc)
   return { ...after, selectedId: null }
 }

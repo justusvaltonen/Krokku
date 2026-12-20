@@ -3,6 +3,7 @@ import { initAccount } from './account'
 import courseJson from '../wembly-course.json'
 import { WemblyGame } from './game/game'
 import { loadCourse } from './game/world'
+import { validateCourseFile } from './game/courseSchema'
 import type { WemblyCourse } from './game/world'
 import { setUi } from './ui'
 import { LevelEditor } from './editor/Editor'
@@ -22,7 +23,10 @@ function draftCourse(): WemblyCourse | null {
   const raw = draftJson()
   if (!raw) return null
   try {
-    return loadCourse(JSON.parse(raw))
+    const parsed: unknown = JSON.parse(raw)
+    // A stored draft that breaks the shared course schema is ignored.
+    if (!validateCourseFile(parsed).ok) return null
+    return loadCourse(parsed)
   } catch {
     return null
   }
