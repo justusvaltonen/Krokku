@@ -1,8 +1,8 @@
-// Check that shared/ has the same bytes on freebuff-game and shared-course-schema.
+// Check that shared/ has the same bytes on officialbranch and freebuff-game.
 // Run: node scripts/check-shared-sync.mjs
 import { execFileSync } from 'node:child_process';
 
-const branches = ['freebuff-game', 'shared-course-schema'];
+const branches = ['officialbranch', 'freebuff-game'];
 
 function git(args) {
   return execFileSync('git', args, { encoding: 'utf8' });
