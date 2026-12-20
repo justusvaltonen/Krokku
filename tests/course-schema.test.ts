@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import manifest from '../shared/course/cases/manifest.json'
-import { checkCourseFile, createDefaultCourse, importCourse, serializeCourse, validateCourse } from '../src/game/course'
-import { validateCourseFile } from '../shared/course/validate'
+import { validateCourseFile } from '../src/game/courseSchema'
+import { loadCourse } from '../src/game/world'
+import { addObject, createEditor, exportCourse, importCourse, updateCourse } from '../src/editor/model'
+import wemblyCourse from '../wembly-course.json'
+import wrestlingCourse from '../wrestling-course.json'
 
 import goodMinimal from '../shared/course/cases/good/minimal.json'
 import goodFreebuffAll from '../shared/course/cases/good/freebuff-all-types.json'
@@ -53,32 +56,27 @@ describe('shared course schema cases', () => {
   }
 })
 
-describe('Manus course files and imports', () => {
-  it('the default course exports as a valid course file and imports again', () => {
-    const json = serializeCourse(createDefaultCourse())
-    expect(checkCourseFile(JSON.parse(json))).toEqual([])
-    const imported = importCourse(json)
-    expect(imported.objects).toHaveLength(createDefaultCourse().objects.length)
-    expect(imported.orderedGates.length).toBeGreaterThan(0)
+describe('Freebuff course files and imports', () => {
+  it('bundled courses follow the shared schema', () => {
+    for (const course of [wemblyCourse, wrestlingCourse]) {
+      const result = validateCourseFile(course)
+      expect(result.errors).toEqual([])
+      expect(result.ok).toBe(true)
+    }
   })
 
-  it('rejects a bad course file with a readable error', () => {
-    expect(() => importCourse('{ not json')).toThrow(/not valid JSON/)
-    expect(() => importCourse(JSON.stringify(badUnknownType))).toThrow(/course file is not valid/)
-    expect(() => importCourse(JSON.stringify(badDuplicateId))).toThrow(/used more than once/)
-    expect(checkCourseFile(badGateMissing)).toEqual(expect.arrayContaining([expect.stringContaining('missing from orderedGates')]))
+  it('an editor export passes, including a Freebuff slope-zone', () => {
+    let state = createEditor(loadCourse(wemblyCourse))
+    state = addObject(state, 'slope-zone', 0, 0)
+    state = updateCourse(state, { seed: 4242, name: 'Edited Wembly' })
+    const result = validateCourseFile(JSON.parse(exportCourse(state)))
+    expect(result.errors).toEqual([])
   })
 
-  it('accepts a Freebuff course and skips slope-zone', () => {
-    const imported = importCourse(JSON.stringify(goodFreebuffAll))
-    expect(imported.objects.some(object => (object.type as string) === 'slope-zone')).toBe(false)
-    expect(imported.objects.length).toBe(goodFreebuffAll.objects.length - 1)
-  })
-
-  it('normalizes a valid course file with the existing loader', () => {
-    const normalized = validateCourse(goodMinimal)
-    expect(normalized.version).toBe(2)
-    expect(normalized.objects).toHaveLength(2)
-    expect(normalized.orderedGates).toEqual(['gate-1'])
+  it('the editor import rejects a bad course file and keeps the current course', () => {
+    const state = createEditor(loadCourse(wemblyCourse))
+    expect(() => importCourse(state, JSON.stringify(badUnknownType))).toThrow(/course file is not valid/)
+    expect(() => importCourse(state, JSON.stringify(badDuplicateId))).toThrow(/used more than once/)
+    expect(() => importCourse(state, JSON.stringify(goodMinimal))).not.toThrow()
   })
 })

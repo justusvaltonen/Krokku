@@ -1,0 +1,22 @@
+Add these three requirements to the existing Wembly Level Editor implementation, preserving all previous tree and club work:
+
+1. Tree placement path validation
+- Add an editor validation check that determines whether placed tree objects collectively block every viable route from the start/pentagram to the finish hole/stick.
+- Validate the actual course geometry, gates, terrain/elevation, tree collision radii, and jumpable clearance metadata rather than only checking 2D object centers.
+- Treat `fallen-tree-with-jump` as passable only when the route can satisfy its exported jump-clearance threshold; ordinary rolling paths must still be considered blocked by it.
+- Distinguish a fully blocked course from a merely difficult course. Show a clear error/warning with the blocking object IDs/types and the affected route segment. Prevent publishing/saving a playable Test Play state when no viable route exists, but allow the user to keep editing.
+- Add deterministic tests for open route, fully blocked route, blocked rolling route with a valid jump route, overlapping tree placements, and validation after moving/deleting an obstacle.
+
+2. Jump-clearance visualization
+- For every `fallen-tree-with-jump` selected in the editor, show a visible clearance-height indicator at the object: a translucent vertical measurement/arc/guide from the ground to the exact threshold required to clear the trunk.
+- Label the threshold numerically in editor units and keep it synchronized with inspector values, transforms, serialization, and Test Play physics.
+- Make the overlay visible in angled and top-down editor views where possible, readable but not mistaken for a collidable object, and hide it when the object is deselected or the overlay is toggled off.
+- Add a legend/inspector explanation: below threshold collides; at or above threshold clears.
+
+3. Ukko/Garden Hippy wrestling simulation near Big Tree
+- Add a deterministic editor/Test Play simulation case placing Ukko and Garden Hippy near a `big-tree` object, with the big tree acting as a fixed spatial landmark/obstacle.
+- Include both trigger variants where supported: both characters present as players, and Garden Hippy watering nearby plants/grass. Use injected deterministic random rolls so tests can force trigger/no-trigger.
+- Verify the event remains non-graphic and long-running by default, disqualifies both only for the current round, excludes them from further shots, and allows the other players to continue unless at least 70% of eligible other players vote to wait.
+- Show clear Test Play/editor state: Ukko, Garden Hippy, Big Tree landmark, active wrestling/disqualification status, and the vote threshold/result. Do not make the big tree movable or let the wrestling event alter its collision.
+
+Run typecheck, full tests, build, and browser smoke validation if available. Save a canonical checkpoint and report the updated preview/editor URL and changed files. Keep the implementation split into logical modules and use placeholder geometry only.

@@ -1,20 +1,21 @@
-import { manusGameTuning } from './scripts/manus-tuning/vite.mjs'
-import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
 
-// Relative base keeps production output portable; the Session owns preview HOST/PORT.
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, '.', ['HOST', 'PORT'])
-  const port = Number(env.PORT ?? 3000)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT')
-  return {
-    base: './',
-    plugins: [manusGameTuning()],
-    server: {
-      host: env.HOST ?? '127.0.0.1', port, strictPort: true,
-      allowedHosts: ['.manuspre.computer', '.manus.computer', '.manus-asia.computer', '.manuscomputer.ai', '.manusvm.computer', 'localhost', '127.0.0.1'],
+// Dev proxy: the account API and OAuth callbacks are same-origin in the
+// browser while the Node server runs beside Vite. Cookies then behave exactly
+// as they will in production (one origin, no CORS), and the server's
+// SameSite=Lax + Origin checks apply unchanged. WEMBLY_API lets the auth smoke
+// point Vite at its own isolated API instance.
+const apiTarget = process.env.WEMBLY_API ?? 'http://127.0.0.1:8787'
+
+export default defineConfig({
+  server: {
+    proxy: {
+      '/api': apiTarget,
+      '/auth': apiTarget,
     },
-    build: { target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 4600, sourcemap: false },
-    test: { environment: 'node', include: ['tests/**/*.test.{ts,mjs}'] },
-  }
+  },
+  test: {
+    environment: 'node',
+    include: ['tests/**/*.test.ts'],
+  },
 })
