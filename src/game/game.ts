@@ -66,6 +66,9 @@ import {
   wrestlingTriggers,
 } from './wrestling'
 import type { WrestlingEvent, WrestlingVariant } from './wrestling'
+import { beatAt } from '../wrestling-spectacle/variants'
+import { STAGE_TREE_OFFSET, createWrestlingStage } from './wrestlingStage'
+import type { WrestlingStage } from './wrestlingStage'
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 
@@ -157,6 +160,7 @@ export class WemblyGame {
   private readonly wrestlingVoteEl = $('wrestling-vote')
   private readonly wrestlingRoundEl = $('wrestling-round')
   private readonly wrestlingOutcomeEl = $('wrestling-outcome')
+  private readonly wrestlingMoveEl = $('wrestling-move')
   private readonly styleNameEl = $('style-name')
   private readonly styleHintEl = $('style-hint')
   private readonly stylePoseEl = $('style-pose')
@@ -226,6 +230,10 @@ export class WemblyGame {
   private blockedWait = 0
   private landmark: THREE.Sprite | null = null
   private readonly wrestlerDqMarks = new Map<string, THREE.Sprite>()
+  /** In-world stage that plays the SmackDown Finishers spectacle (B8). */
+  private wrestlingStage: WrestlingStage | null = null
+  private wrestlingTime = 0
+  private wrestlingBeat = ''
 
   constructor(canvas: HTMLCanvasElement, course: WemblyCourse) {
     this.course = course
@@ -334,6 +342,7 @@ export class WemblyGame {
       })
     }
     this.bigTree = this.obstacles.find(o => o.kind === 'big-tree') ?? null
+    this.setupWrestlingStage()
 
     // The active player carries the full, colour-coded club; every other
     // roster member waits behind the start with their club stowed (B5).
@@ -405,6 +414,7 @@ export class WemblyGame {
       outcome: string
       blocksPlay: boolean
     } | null
+    spectacle: { version: string; time: number; beat: string; visible: boolean } | null
     hittingStyle: { id: string; label: string; speedMul: number; extraSpreadRad: number; mirrored: boolean }
     ball: { x: number; z: number }
     aimAngle: number
@@ -459,6 +469,14 @@ export class WemblyGame {
             ended: w.ended,
             outcome: w.outcome,
             blocksPlay: this.isPlayBlocked(),
+          }
+        : null,
+      spectacle: this.wrestlingStage
+        ? {
+            version: this.wrestlingStage.version.id,
+            time: this.wrestlingTime,
+            beat: beatAt(this.wrestlingStage.version, this.wrestlingTime),
+            visible: this.wrestlingStage.group.visible,
           }
         : null,
     }
@@ -555,7 +573,10 @@ export class WemblyGame {
     })
     this.wrestling = event
     this.blockedWait = 0
+    this.wrestlingTime = 0
+    this.wrestlingBeat = ''
     this.showLandmark()
+    this.showWrestlingStage()
     this.renderWrestling()
     this.event(describeWrestling(event))
     return true
@@ -567,6 +588,7 @@ export class WemblyGame {
     if (!w) return
     if (w.ended) {
       this.hideLandmark()
+      this.hideWrestlingStage()
       this.event(w.outcome)
     } else {
       this.event(describeWrestling(w))
@@ -592,6 +614,59 @@ export class WemblyGame {
     this.landmark = null
   }
 
+  /** Build the in-world wrestling stage in front of the Big Tree (hidden). */
+  private setupWrestlingStage(): void {
+    if (!this.bigTree || this.wrestlingStage) return
+    const stage = createWrestlingStage()
+    const p = this.bigTree.mesh.position
+    const x = p.x
+    const z = p.z - STAGE_TREE_OFFSET
+    stage.group.position.set(x, groundY(x, z, this.course), z)
+    stage.group.visible = false
+    this.scene.add(stage.group)
+    this.wrestlingStage = stage
+  }
+
+  private showWrestlingStage(): void {
+    if (!this.wrestlingStage) return
+    this.wrestlingStage.group.visible = true
+    this.wrestlingStage.apply(this.wrestlingTime)
+  }
+
+  private hideWrestlingStage(): void {
+    if (this.wrestlingStage) this.wrestlingStage.group.visible = false
+  }
+
+  /** Advance the looping spectacle while the event runs; show the current move. */
+  private advanceWrestlingStage(dt: number): void {
+    const stage = this.wrestlingStage
+    const w = this.wrestling
+    if (!stage || !w || w.ended) {
+      this.updateWrestlingMove()
+      return
+    }
+    this.wrestlingTime = (this.wrestlingTime + dt) % stage.version.duration
+    stage.apply(this.wrestlingTime)
+    this.updateWrestlingMove()
+  }
+
+  private updateWrestlingMove(): void {
+    const stage = this.wrestlingStage
+    const w = this.wrestling
+    if (!stage || !w || w.ended) {
+      if (this.wrestlingBeat !== '') {
+        this.wrestlingBeat = ''
+        this.wrestlingMoveEl.textContent = ''
+      }
+      return
+    }
+    const beat = beatAt(stage.version, this.wrestlingTime)
+    if (beat !== this.wrestlingBeat) {
+      this.wrestlingBeat = beat
+      this.wrestlingMoveEl.textContent = `${stage.version.name} — ${beat}`
+    }
+  }
+
   /** Banner + visible DQ state (nameplate chip, bench marks, club stow). */
   private renderWrestling(): void {
     const w = this.wrestling
@@ -601,6 +676,8 @@ export class WemblyGame {
     for (const [id, mark] of this.wrestlerDqMarks) mark.visible = w ? isDisqualified(w, id) : false
     if (!w) {
       this.wrestlingEl.classList.add('hidden')
+      this.wrestlingBeat = ''
+      this.wrestlingMoveEl.textContent = ''
       return
     }
     this.wrestlingEl.classList.remove('hidden')
@@ -620,6 +697,7 @@ export class WemblyGame {
       : this.isPlayBlocked()
         ? this.playBlockReason()
         : 'Eligible players keep playing while the event runs.'
+    this.updateWrestlingMove()
   }
 
   private addInput(): void {
@@ -883,7 +961,9 @@ export class WemblyGame {
     this.wrestling = null
     this.round = 1
     this.blockedWait = 0
+    this.wrestlingTime = 0
     this.hideLandmark()
+    this.hideWrestlingStage()
     this.renderWrestling()
     for (const obstacle of this.obstacles) {
       if (obstacle.movable && obstacle.moved) {
@@ -898,6 +978,7 @@ export class WemblyGame {
   }
 
   private step(dt: number): void {
+    this.advanceWrestlingStage(dt)
     if (this.wrestling && !this.wrestling.ended && this.isPlayBlocked()) {
       // Blocked rounds are long-running, not deadlocks: they auto-advance.
       this.blockedWait += dt

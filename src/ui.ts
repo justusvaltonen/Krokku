@@ -71,6 +71,7 @@ export function setUi(): void {
       <div id="wrestling-dq"></div>
       <div id="wrestling-vote"></div>
       <div id="wrestling-round"></div>
+      <div id="wrestling-move"></div>
       <div class="wrestling-outcome" id="wrestling-outcome"></div>
     </div>
     <div id="account-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Wembly account">
