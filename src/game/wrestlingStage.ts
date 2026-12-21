@@ -20,6 +20,9 @@ export const STAGE_TREE_OFFSET = 3.2
 /** Version 05 timeline end of the opening build-up (entrance, tie-up, corner climb). */
 export const STAGE_INTRO_END = 5.2
 
+/** Seconds the stage takes to fade out when the event ends. */
+export const STAGE_FADE_SECONDS = 0.8
+
 export type FinisherClip = { from: number; to: number }
 
 /**
@@ -39,6 +42,8 @@ export type WrestlingStage = {
   version: SpectacleVersion
   /** Pose both wrestlers and update the dust/shockwave effects at time t. */
   apply: (t: number) => void
+  /** Opacity of the whole stage: 1 = full, 0 = clear. */
+  setAlpha: (alpha: number) => void
 }
 
 export function createWrestlingStage(): WrestlingStage {
@@ -104,10 +109,53 @@ export function createWrestlingStage(): WrestlingStage {
     shockwave,
   }
 
+  // Fade support: collect every material once. Effect materials (dust,
+  // droplets, confetti, shockwave) change opacity each frame in
+  // applySpectacle, so their base is read again after each apply.
+  const dynamic = new Set<THREE.Material>()
+  for (const mesh of effects.dust) dynamic.add(mesh.material as THREE.Material)
+  for (const mesh of effects.droplets) dynamic.add(mesh.material as THREE.Material)
+  dynamic.add(effects.confetti.material as THREE.Material)
+  dynamic.add(effects.shockwave.material as THREE.Material)
+  type FadeEntry = { material: THREE.Material; base: number; transparent: boolean; dynamic: boolean }
+  const fadeEntries: FadeEntry[] = []
+  const seen = new Set<THREE.Material>()
+  group.traverse(obj => {
+    const material = (obj as { material?: THREE.Material | THREE.Material[] }).material
+    if (!material) return
+    for (const mat of Array.isArray(material) ? material : [material]) {
+      if (seen.has(mat)) continue
+      seen.add(mat)
+      fadeEntries.push({ material: mat, base: mat.opacity, transparent: mat.transparent, dynamic: dynamic.has(mat) })
+    }
+  })
+  let fade = 1
+  const writeFade = (): void => {
+    for (const entry of fadeEntries) {
+      const mat = entry.material
+      // Only turn on material transparency while fading, so full opacity keeps
+      // the normal render order.
+      const transparent = fade < 1 ? true : entry.transparent
+      if (mat.transparent !== transparent) {
+        mat.transparent = transparent
+        mat.needsUpdate = true
+      }
+      mat.opacity = entry.base * fade
+    }
+  }
+
   const apply = (t: number): void => {
     applySpectacle(WRESTLING_SPECTACLE_ID, t, rigs, effects)
+    for (const entry of fadeEntries) {
+      if (entry.dynamic) entry.base = entry.material.opacity
+    }
+    writeFade()
+  }
+  const setAlpha = (alpha: number): void => {
+    fade = Math.max(0, Math.min(1, alpha))
+    writeFade()
   }
   apply(0)
 
-  return { group, rigs, effects, version, apply }
+  return { group, rigs, effects, version, apply, setAlpha }
 }

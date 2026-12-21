@@ -161,6 +161,11 @@ export function isDisqualified(event: WrestlingEvent, playerId: string): boolean
   return !event.ended && event.disqualified.includes(playerId)
 }
 
+/** Banner line: the round number and how many event rounds are left. */
+export function roundSummary(event: WrestlingEvent): string {
+  return `Round ${event.round} · ${event.roundsRemaining} round(s) left`
+}
+
 /** One-line summary for the event log (non-graphic, readable). */
 export function describeWrestling(event: WrestlingEvent): string {
   if (event.ended) return event.outcome
