@@ -80,14 +80,18 @@ vite.stderr.on('data', chunk => (viteLog += String(chunk)))
 
 const killTree = child => {
   if (!child || child.exitCode !== null) return
-  try {
-    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
-  } catch {
+  if (process.platform === 'win32') {
     try {
-      child.kill('SIGKILL')
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+      return
     } catch {
-      /* already gone */
+      /* fall back to child.kill */
     }
+  }
+  try {
+    child.kill('SIGKILL')
+  } catch {
+    /* already gone */
   }
 }
 
