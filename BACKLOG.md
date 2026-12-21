@@ -7,17 +7,20 @@ Compiled 2026-10-13 after the daily build failed.
 - ✅ **Standard verification run + smoke docs** — `npm run verify` = typecheck → full
   tests → build → **all nine browser smokes** via [run-smokes.mjs](run-smokes.mjs)
   (per-file PASS/FAIL summary, runs everything even after a failure, exit 1 if any
-  failed; auto-starts a `vite preview --host 127.0.0.1` when none is running and
-  stops only its own server; `WEMBLY_PORT=…` for cold runs; warns when the
-  reused target turns out to be a vite dev server instead of `dist`).
-  [SMOKES.md](SMOKES.md) documents each smoke, ports (4173; 5601+8891 for auth)
-  and manual usage.
+  failed; with no `URL`, picks free local ports for its own
+  `vite preview --host 127.0.0.1` and a temporary in-memory API, and stops both
+  afterwards; `WEMBLY_PORT=…` forces the preview port; warns when the reused
+  target turns out to be a vite dev server instead of `dist`).
+  [SMOKES.md](SMOKES.md) documents each smoke, ports (free runner ports for preview
+  + API; 5601+8891 for auth; manual preview smokes fall back to
+  `http://127.0.0.1:4100` when `URL` is not set) and manual usage. `pnpm preview`
+  also picks a free port on `127.0.0.1` (`WEMBLY_PORT` forces one).
   Fixed a sampling race in [verify-club.mjs](verify-club.mjs) (the swing check
   polled on an 80 ms grid and could miss the sub-grid downswing trough under
   load — now records every animation frame in-page; assertion threshold
   unchanged, true trough is ≈ −0.83 rad). Verified: full `npm run verify`
-  **exit 0** and a cold `PORT=4188 npm run smokes` **9/9 exit 0** with the
-  runner-owned preview released afterwards.
+  **exit 0** and the free-port smoke runner **9/9 exit 0** with its preview and
+  temporary API released afterwards.
 - ✅ **P2 chairs + clubs verified against the rebuilt editor build** — new browser smoke
   [verify-chairs-clubs.mjs](verify-chairs-clubs.mjs) (41/41 PASS, 0 console/page/HTTP
   errors, screenshots `shots-verify/chairs-clubs-*.png`): chair placed through the real

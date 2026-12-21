@@ -1,10 +1,11 @@
-// One-off visual verification: opens the editor on the dev server, places all
+// One-off visual verification: opens the editor at URL (default the safe
+// preview fallback http://127.0.0.1:4100), places all
 // four tree types through the real pointer path, screenshots editor + play
 // modes, and fails on any console error. Outputs to ./shots/.
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
 
-const url = process.env.URL ?? 'http://localhost:5173'
+const url = process.env.URL ?? 'http://127.0.0.1:4100'
 const out = process.env.SHOTS_DIR ?? 'shots-verify'
 mkdirSync(out, { recursive: true })
 

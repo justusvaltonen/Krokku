@@ -9,11 +9,14 @@ import {
   WRESTLING,
   advanceRound,
   blocksPlay,
+  crowdAwake,
+  crowdLine,
   describeWrestling,
   eligibleOthersFromRoster,
   isDisqualified,
   isWrestler,
   nearBigTree,
+  roundSummary,
   startWrestling,
   wrestlerNames,
   wrestlingTriggers,
@@ -164,6 +167,40 @@ describe('rounds — DQ resets each round, event ends, play unblocks', () => {
     expect(blocksPlay(continuing, 'rest-api')).toBe(false)
     expect(blocksPlay(continuing, 'ukko')).toBe(true) // wrestler is still DQ this round
     expect(blocksPlay(null, 'generic')).toBe(false)
+  })
+})
+
+describe('roundSummary — round number and rounds left for the banner', () => {
+  const base = { variant: 'players' as const, treeId: 'big-tree-wrestling' }
+
+  it('counts down as the event advances', () => {
+    let event = startWrestling({ ...base, waitRolls: [] })
+    expect(roundSummary(event)).toBe('Round 1 · 3 round(s) left')
+    event = advanceRound(event)
+    expect(roundSummary(event)).toBe('Round 2 · 2 round(s) left')
+    event = advanceRound(event)
+    event = advanceRound(event)
+    expect(event.ended).toBe(true)
+    expect(roundSummary(event)).toBe('Round 4 · 0 round(s) left')
+  })
+})
+
+describe('crowd — quiet in round 1, awake and betting by round 2 at the latest', () => {
+  const base = { variant: 'players' as const, treeId: 'big-tree-wrestling' }
+
+  it('wakes up on the second round of the event and stays awake', () => {
+    let event = startWrestling({ ...base, round: 4, waitRolls: [] })
+    expect(crowdAwake(event)).toBe(false)
+    expect(crowdLine(event)).toBe('Crowd is watching quietly')
+    event = advanceRound(event, 5)
+    expect(crowdAwake(event)).toBe(true)
+    expect(crowdLine(event)).toMatch(/taking bets/)
+    event = advanceRound(event, 6)
+    expect(event.ended).toBe(false)
+    expect(crowdAwake(event)).toBe(true)
+    event = advanceRound(event, 7)
+    expect(event.ended).toBe(true)
+    expect(crowdAwake(event)).toBe(true)
   })
 })
 

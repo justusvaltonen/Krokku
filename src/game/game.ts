@@ -56,16 +56,30 @@ import {
   WRESTLING,
   advanceRound,
   blocksPlay,
+  crowdAwake,
+  crowdLine,
   describeWrestling,
   eligibleOthersFromRoster,
   isDisqualified,
   isWrestler,
   nearBigTree,
+  roundSummary,
   startWrestling,
   wrestlerNames,
   wrestlingTriggers,
 } from './wrestling'
 import type { WrestlingEvent, WrestlingVariant } from './wrestling'
+import { beatAt, cameraFor } from '../wrestling-spectacle/variants'
+import {
+  STAGE_FADE_SECONDS,
+  STAGE_FINISHER_CLIPS,
+  STAGE_INTRO_END,
+  STAGE_MOVES,
+  STAGE_TREE_OFFSET,
+  WRESTLING_SPECTACLE_ID,
+  createWrestlingStage,
+} from './wrestlingStage'
+import type { WrestlingStage } from './wrestlingStage'
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 
@@ -157,6 +171,7 @@ export class WemblyGame {
   private readonly wrestlingVoteEl = $('wrestling-vote')
   private readonly wrestlingRoundEl = $('wrestling-round')
   private readonly wrestlingOutcomeEl = $('wrestling-outcome')
+  private readonly wrestlingMoveEl = $('wrestling-move')
   private readonly styleNameEl = $('style-name')
   private readonly styleHintEl = $('style-hint')
   private readonly stylePoseEl = $('style-pose')
@@ -226,6 +241,27 @@ export class WemblyGame {
   private blockedWait = 0
   private landmark: THREE.Sprite | null = null
   private readonly wrestlerDqMarks = new Map<string, THREE.Sprite>()
+  /** In-world stage that plays the SmackDown Finishers spectacle (B8). */
+  private wrestlingStage: WrestlingStage | null = null
+  private wrestlingTime = 0
+  /** Timeline time where the current show clip ends and holds. */
+  private wrestlingStopAt = STAGE_INTRO_END
+  /** Next finisher clip to play at a round end. */
+  private wrestlingFinisher = 0
+  /** True while the final finisher plays; the stage fades out when it ends. */
+  private wrestlingEnding = false
+  /** Stage opacity 1..0 while fading out after the final finisher. */
+  private wrestlingFade = 1
+  private wrestlingMoveText = ''
+  /** Stage camera follows the show; K turns it off so the player aims with their own camera. */
+  private wrestlingCamOn = true
+  /** 0..1 blend from the player camera to the stage camera at event start. */
+  private wrestlingCamBlend = 0
+  private readonly camShotPos = new THREE.Vector3()
+  private readonly camShotTarget = new THREE.Vector3()
+  private readonly camFromPos = new THREE.Vector3()
+  private readonly camFromTarget = new THREE.Vector3()
+  private readonly camLook = new THREE.Vector3()
 
   constructor(canvas: HTMLCanvasElement, course: WemblyCourse) {
     this.course = course
@@ -334,6 +370,7 @@ export class WemblyGame {
       })
     }
     this.bigTree = this.obstacles.find(o => o.kind === 'big-tree') ?? null
+    this.setupWrestlingStage()
 
     // The active player carries the full, colour-coded club; every other
     // roster member waits behind the start with their club stowed (B5).
@@ -405,6 +442,7 @@ export class WemblyGame {
       outcome: string
       blocksPlay: boolean
     } | null
+    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean; finisher: number; move: string | null; crowdAwake: boolean; ending: boolean; fade: number } | null
     hittingStyle: { id: string; label: string; speedMul: number; extraSpreadRad: number; mirrored: boolean }
     ball: { x: number; z: number }
     aimAngle: number
@@ -459,6 +497,20 @@ export class WemblyGame {
             ended: w.ended,
             outcome: w.outcome,
             blocksPlay: this.isPlayBlocked(),
+          }
+        : null,
+      spectacle: this.wrestlingStage
+        ? {
+            version: this.wrestlingStage.version.id,
+            time: this.wrestlingTime,
+            beat: beatAt(this.wrestlingStage.version, this.wrestlingTime),
+            visible: this.wrestlingStage.group.visible,
+            cameraOn: this.wrestlingCamOn,
+            finisher: this.wrestlingFinisher,
+            move: STAGE_MOVES[this.wrestlingFinisher - 1]?.id ?? null,
+            crowdAwake: this.wrestling ? crowdAwake(this.wrestling) : false,
+            ending: this.wrestlingEnding,
+            fade: this.wrestlingStage.group.visible ? this.wrestlingFade : 0,
           }
         : null,
     }
@@ -555,7 +607,13 @@ export class WemblyGame {
     })
     this.wrestling = event
     this.blockedWait = 0
+    this.wrestlingTime = 0
+    this.wrestlingMoveText = ''
+    this.wrestlingCamOn = true
+    this.wrestlingFinisher = 0
+    this.wrestlingEnding = false
     this.showLandmark()
+    this.showWrestlingStage()
     this.renderWrestling()
     this.event(describeWrestling(event))
     return true
@@ -567,8 +625,11 @@ export class WemblyGame {
     if (!w) return
     if (w.ended) {
       this.hideLandmark()
+      // The win: play the last finisher, then stop the show when it ends.
+      this.playWrestlingFinisher(true)
       this.event(w.outcome)
     } else {
+      this.playWrestlingFinisher(false)
       this.event(describeWrestling(w))
     }
     this.renderWrestling()
@@ -592,6 +653,117 @@ export class WemblyGame {
     this.landmark = null
   }
 
+  /** Build the in-world wrestling stage in front of the Big Tree (hidden). */
+  private setupWrestlingStage(): void {
+    if (!this.bigTree || this.wrestlingStage) return
+    const stage = createWrestlingStage()
+    const p = this.bigTree.mesh.position
+    const x = p.x
+    const z = p.z - STAGE_TREE_OFFSET
+    stage.group.position.set(x, groundY(x, z, this.course), z)
+    stage.group.visible = false
+    this.scene.add(stage.group)
+    this.wrestlingStage = stage
+  }
+
+  private showWrestlingStage(): void {
+    if (!this.wrestlingStage) return
+    this.wrestlingStage.group.visible = true
+    this.wrestlingStage.setCrowd(this.wrestling ? crowdAwake(this.wrestling) : false)
+    this.wrestlingStopAt = STAGE_INTRO_END
+    this.wrestlingEnding = false
+    this.wrestlingFade = 1
+    this.wrestlingStage.setAlpha(1)
+    this.wrestlingStage.apply(this.wrestlingTime)
+    this.wrestlingCamBlend = 0
+  }
+
+  private hideWrestlingStage(): void {
+    if (this.wrestlingStage) {
+      this.wrestlingStage.group.visible = false
+      this.wrestlingStage.setAlpha(1)
+    }
+    this.wrestlingFade = 1
+    this.wrestlingEnding = false
+  }
+
+  /** Advance the round show; each clip stops and holds at its last frame. */
+  private advanceWrestlingStage(dt: number): void {
+    const stage = this.wrestlingStage
+    const w = this.wrestling
+    if (!stage || !w) {
+      this.updateWrestlingMove()
+      return
+    }
+    // The intro build plays once on event start (the wrestlers are disqualified
+    // this round, so the show holds). Each round end plays one finisher clip.
+    if (stage.group.visible) {
+      if (this.wrestlingTime < this.wrestlingStopAt) {
+        this.wrestlingTime = Math.min(this.wrestlingStopAt, this.wrestlingTime + dt)
+        stage.apply(this.wrestlingTime)
+      }
+      // After the final finisher holds, the stage fades out on the event clock.
+      if (this.wrestlingEnding && this.wrestlingTime >= this.wrestlingStopAt) {
+        this.wrestlingFade = Math.max(0, this.wrestlingFade - dt / STAGE_FADE_SECONDS)
+        stage.setAlpha(this.wrestlingFade)
+        if (this.wrestlingFade <= 0) this.hideWrestlingStage()
+      }
+    }
+    this.updateWrestlingMove()
+  }
+
+  /** Start the next finisher clip at a round end (or the final one on a win). */
+  private playWrestlingFinisher(ending: boolean): void {
+    const stage = this.wrestlingStage
+    if (!stage) return
+    const clip = STAGE_FINISHER_CLIPS[this.wrestlingFinisher]
+    if (!clip) {
+      this.hideWrestlingStage()
+      return
+    }
+    this.wrestlingFinisher += 1
+    this.wrestlingTime = clip.from
+    this.wrestlingStopAt = clip.to
+    this.wrestlingEnding = ending
+    this.wrestlingFade = 1
+    stage.group.visible = true
+    stage.setCrowd(this.wrestling ? crowdAwake(this.wrestling) : false)
+    stage.setAlpha(1)
+    stage.apply(this.wrestlingTime)
+    this.updateWrestlingMove()
+  }
+
+  private updateWrestlingMove(): void {
+    const stage = this.wrestlingStage
+    const w = this.wrestling
+    if (!stage || !w || !stage.group.visible) {
+      if (this.wrestlingMoveText !== '') {
+        this.wrestlingMoveText = ''
+        this.wrestlingMoveEl.textContent = ''
+      }
+      return
+    }
+    const beat = beatAt(stage.version, this.wrestlingTime)
+    const text = `${roundSummary(w)} · ${stage.version.name} — ${beat} · STAGE CAMERA ${this.wrestlingCamOn ? 'ON' : 'OFF'} (K)`
+    if (text !== this.wrestlingMoveText) {
+      this.wrestlingMoveText = text
+      this.wrestlingMoveEl.textContent = text
+    }
+  }
+
+  /** K: turn the stage camera off/on while the Big Tree event runs. */
+  private toggleWrestlingCamera(): void {
+    if (!this.wrestling || !this.wrestlingStage || !this.wrestlingStage.group.visible) return
+    this.wrestlingCamOn = !this.wrestlingCamOn
+    this.wrestlingCamBlend = 0
+    this.updateWrestlingMove()
+    this.event(
+      this.wrestlingCamOn
+        ? 'Stage camera ON — K switches back to your own camera.'
+        : 'Stage camera OFF — your own camera is back. K turns the stage camera on.',
+    )
+  }
+
   /** Banner + visible DQ state (nameplate chip, bench marks, club stow). */
   private renderWrestling(): void {
     const w = this.wrestling
@@ -601,6 +773,8 @@ export class WemblyGame {
     for (const [id, mark] of this.wrestlerDqMarks) mark.visible = w ? isDisqualified(w, id) : false
     if (!w) {
       this.wrestlingEl.classList.add('hidden')
+      this.wrestlingMoveText = ''
+      this.wrestlingMoveEl.textContent = ''
       return
     }
     this.wrestlingEl.classList.remove('hidden')
@@ -614,12 +788,13 @@ export class WemblyGame {
         ? `DISQUALIFIED this round: <b>${wrestlerNames().join(' + ')}</b>`
         : 'Disqualifications lifted for this round.'
     this.wrestlingVoteEl.textContent = `VOTE TO WAIT: ${w.voteWait} / ${w.eligibleOthers.length} eligible others — ${w.waitPassed ? 'THE FIELD WAITS' : 'PLAY CONTINUES'}`
-    this.wrestlingRoundEl.textContent = `Round ${w.round} · ${w.roundsRemaining} round(s) remaining · the Big Tree stands unchanged`
+    this.wrestlingRoundEl.textContent = `${roundSummary(w)} · ${crowdLine(w)} · the Big Tree stands unchanged`
     this.wrestlingOutcomeEl.textContent = w.ended
       ? w.outcome
       : this.isPlayBlocked()
         ? this.playBlockReason()
         : 'Eligible players keep playing while the event runs.'
+    this.updateWrestlingMove()
   }
 
   private addInput(): void {
@@ -639,6 +814,7 @@ export class WemblyGame {
       if (event.code === 'Period') this.rig.strafe(1, 0)
       if (event.code === 'KeyT' && !event.repeat) this.addTamper()
       if (event.code === 'KeyH' && !event.repeat) this.cycleHittingStyle()
+      if (event.code === 'KeyK' && !event.repeat) this.toggleWrestlingCamera()
       if (event.code === 'KeyV' && !event.repeat) this.toggleVectors()
       if (event.code === 'KeyZ') this.cycleWobble()
       if (event.code === 'KeyG') this.cycleGrass()
@@ -783,6 +959,7 @@ export class WemblyGame {
     // A finished event's banner leaves on the next real shot.
     if (this.wrestling?.ended) {
       this.wrestling = null
+      this.hideWrestlingStage()
       this.renderWrestling()
     }
     const luck = this.skillshotArmed
@@ -883,13 +1060,21 @@ export class WemblyGame {
     this.wrestling = null
     this.round = 1
     this.blockedWait = 0
+    this.wrestlingTime = 0
+    this.wrestlingFinisher = 0
+    this.wrestlingStopAt = STAGE_INTRO_END
+    this.wrestlingEnding = false
     this.hideLandmark()
+    this.hideWrestlingStage()
     this.renderWrestling()
     for (const obstacle of this.obstacles) {
       if (obstacle.movable && obstacle.moved) {
         // Return movable obstacles are not auto-repositioned; reset the moved flag.
         obstacle.moved = false
       }
+      obstacle.moved = hit.moved
+      if (hit.wobbleDelta > 0) this.wobble = Math.min(1, this.wobble + hit.wobbleDelta)
+      if (hit.message) this.event(hit.message)
     }
     this.resetBall()
     this.event('Wembly reset. The bicycle remains sacred.')
@@ -898,6 +1083,7 @@ export class WemblyGame {
   }
 
   private step(dt: number): void {
+    this.advanceWrestlingStage(dt)
     if (this.wrestling && !this.wrestling.ended && this.isPlayBlocked()) {
       // Blocked rounds are long-running, not deadlocks: they auto-advance.
       this.blockedWait += dt
@@ -1136,7 +1322,29 @@ export class WemblyGame {
     this.updateHud()
   }
 
-  private updateCamera(): void {
+  /** Player camera normally; frames the wrestling stage while the event runs. */
+  private updateCamera(delta: number): void {
+    const w = this.wrestling
+    const stage = this.wrestlingStage
+    if (stage && w && stage.group.visible && this.wrestlingCamOn) {
+      const shot = cameraFor(WRESTLING_SPECTACLE_ID, this.wrestlingTime)
+      const base = stage.group.position
+      // The stage is turned half around, so local (x, z) maps to world (-x, -z).
+      this.camShotPos.set(base.x - shot.position[0], base.y + shot.position[1], base.z - shot.position[2])
+      this.camShotTarget.set(base.x - shot.target[0], base.y + shot.target[1], base.z - shot.target[2])
+      if (this.wrestlingCamBlend === 0) {
+        this.camFromPos.copy(this.camera.position)
+        this.camFromTarget.copy(this.rig.focus(this.ball.position))
+      }
+      this.wrestlingCamBlend = Math.min(1, this.wrestlingCamBlend + delta / 0.8)
+      const b = this.wrestlingCamBlend
+      const e = b * b * (3 - 2 * b)
+      this.camera.position.copy(this.camFromPos).lerp(this.camShotPos, e)
+      this.camLook.copy(this.camFromTarget).lerp(this.camShotTarget, e)
+      this.camera.lookAt(this.camLook)
+      return
+    }
+    this.wrestlingCamBlend = 0
     const target = this.ball.position
     this.camera.position.copy(this.rig.position(target))
     this.camera.lookAt(this.rig.focus(target))
@@ -1213,7 +1421,7 @@ export class WemblyGame {
     this.updateVectors()
     this.updateStriker(delta)
     this.updateMarker()
-    this.updateCamera()
+    this.updateCamera(delta)
     this.updateHud()
     this.renderer.render(this.scene, this.camera)
   }

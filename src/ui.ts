@@ -57,6 +57,7 @@ export function setUi(): void {
         <p><kbd>SPACE</kbd> hold winds the mallet — release swings</p>
         <p><kbd>V</kbd> elevation vectors on/off</p>
         <p><kbd>H</kbd> cycle hitting style — pose + bounded physics</p>
+        <p><kbd>K</kbd> stage camera on/off during the Big Tree event</p>
         <button id="vectors-toggle">ELEVATION VECTORS: ON</button>
         <button id="style-cycle">HITTING STYLE: ONE-HAND — H TO CYCLE</button>
         <button id="open-editor">LEVEL EDITOR — design courses</button>
@@ -71,6 +72,7 @@ export function setUi(): void {
       <div id="wrestling-dq"></div>
       <div id="wrestling-vote"></div>
       <div id="wrestling-round"></div>
+      <div id="wrestling-move"></div>
       <div class="wrestling-outcome" id="wrestling-outcome"></div>
     </div>
     <div id="account-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Wembly account">

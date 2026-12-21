@@ -2,33 +2,24 @@
  * Standard smoke-suite runner — runs every browser smoke in one command and
  * reports a per-file summary (see SMOKES.md for the full documentation).
  *
- *   npm run smokes          # suite only (dist/ must already exist)
- *   npm run verify          # typecheck -> tests -> build -> this suite
+ *   pnpm smokes          # suite only (dist/ must already exist)
+ *   pnpm verify          # typecheck -> tests -> build -> this suite
  *
  * Behaviour:
- *   - Uses URL (default http://127.0.0.1:4173; WEMBLY_PORT overrides the port
- *     for a cold run without touching an existing server). If no URL was passed and the
- *     default preview isn't reachable, starts `vite preview --port 4173
- *     --strictPort` itself and stops it afterwards (only if it started it —
- *     a pre-existing server is left running).
+ *   - With no URL, picks a free local port for `vite preview` (4173 is blocked
+ *     on some Windows PCs), starts a temporary API server on another free port
+ *     with an in-memory DB, and points the preview proxy at it. Both stop when
+ *     the run ends. Set WEMBLY_PORT to force the preview port.
+ *   - Target is URL if passed; no temporary preview or API starts then.
  *   - Runs every smoke even after a failure (no fail-fast), prints PASS/FAIL
  *     per file with duration, then a summary; exits 1 if any smoke failed.
  *   - verify-auth.mjs is self-contained (spawns its own API + Vite dev on
  *     ports 5601/8891); the URL is passed to it anyway (it ignores it).
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import net from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
-
-const RAW_PORT = process.env.WEMBLY_PORT
-if (RAW_PORT !== undefined && !(/^\d+$/.test(RAW_PORT) && +RAW_PORT >= 1 && +RAW_PORT <= 65535)) {
-  console.error(`run-smokes: invalid WEMBLY_PORT "${RAW_PORT}" (want 1-65535)`)
-  process.exit(1)
-}
-const PORT = RAW_PORT || '4173'
-const DEFAULT_URL = `http://127.0.0.1:${PORT}`
-const BASE = process.env.URL || DEFAULT_URL
-const OWNED_URL = !process.env.URL
 
 const SMOKES = [
   'verify-auth.mjs', // P1.5 accounts — own stack (ports 5601 + 8891)
@@ -42,14 +33,75 @@ const SMOKES = [
   'verify-wrestling.mjs', // B8 wrestling simulation
 ]
 
-const probe = async () => {
+const RAW_PORT = process.env.WEMBLY_PORT
+if (RAW_PORT !== undefined && !(/^\d+$/.test(RAW_PORT) && +RAW_PORT >= 1 && +RAW_PORT <= 65535)) {
+  console.error(`run-smokes: invalid WEMBLY_PORT "${RAW_PORT}" (want 1-65535)`)
+  process.exit(1)
+}
+
+/** Ask the OS for a free local port (retries if it lands in an excluded range). */
+async function freePort() {
+  for (let i = 0; i < 10; i += 1) {
+    try {
+      return await new Promise((resolve, reject) => {
+        const server = net.createServer()
+        server.once('error', reject)
+        server.listen(0, '127.0.0.1', () => {
+          const { port } = server.address()
+          server.close(() => resolve(port))
+        })
+      })
+    } catch {
+      /* try again */
+    }
+  }
+  throw new Error('could not find a free local port')
+}
+
+const PORT = RAW_PORT || String(await freePort())
+const BASE = process.env.URL || `http://127.0.0.1:${PORT}`
+const OWNED_URL = !process.env.URL
+
+let api = null
+let preview = null
+let apiLog = ''
+let previewLog = ''
+
+const killTree = child => {
+  if (!child || child.exitCode !== null) return
+  if (process.platform === 'win32') {
+    try {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+      return
+    } catch {
+      /* fall back to child.kill */
+    }
+  }
   try {
-    const r = await fetch(BASE, { signal: AbortSignal.timeout(2000) })
+    child.kill('SIGTERM')
+  } catch {
+    /* already gone */
+  }
+}
+
+const stop = () => {
+  killTree(preview)
+  killTree(api)
+}
+process.on('exit', stop)
+process.on('SIGINT', () => process.exit(130))
+process.on('SIGTERM', () => process.exit(143))
+
+const probeUrl = async url => {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(2000) })
     return r.ok
   } catch {
     return false
   }
 }
+
+const probe = () => probeUrl(BASE)
 
 const run = file =>
   new Promise(resolve => {
@@ -66,33 +118,81 @@ const run = file =>
   })
 
 if (!existsSync('dist/index.html')) {
-  console.error('run-smokes: dist/index.html missing — run `npm run build` first (or use `npm run verify`).')
+  console.error('run-smokes: dist/index.html missing — run `pnpm build` first (or use `pnpm verify`).')
   process.exit(1)
 }
 
-let preview = null
-if (OWNED_URL && BASE === DEFAULT_URL && !(await probe())) {
-  console.log(`run-smokes: no server on ${BASE} — starting \`vite preview\`…`)
+for (const bin of ['node_modules/tsx/dist/cli.mjs', 'node_modules/vite/bin/vite.js']) {
+  if (!existsSync(bin)) {
+    console.error(`run-smokes: missing ${bin} — run \`pnpm install\` first.`)
+    process.exit(1)
+  }
+}
+
+/** Start an isolated API server (in-memory DB) for this run. */
+async function startApi() {
+  const apiPort = await freePort()
+  const apiBase = `http://127.0.0.1:${apiPort}`
+  api = spawn(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
+    env: {
+      ...process.env,
+      PORT: String(apiPort),
+      DB_PATH: ':memory:',
+      APP_ORIGIN: BASE,
+      MAIL_MODE: 'log',
+      NODE_ENV: 'development',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  api.stdout.on('data', chunk => (apiLog += String(chunk)))
+  api.stderr.on('data', chunk => (apiLog += String(chunk)))
+
+  let up = false
+  for (let i = 0; i < 60 && !up; i += 1) {
+    if (api.exitCode !== null) break
+    await sleep(500)
+    up = await probeUrl(`${apiBase}/api/auth/google/enabled`)
+  }
+  if (!up) {
+    stop()
+    console.error(`run-smokes: temporary API on ${apiBase} never became reachable.`)
+    if (apiLog.trim()) console.error(apiLog.trim())
+    process.exit(1)
+  }
+  console.log(`run-smokes: temporary API ready on ${apiBase} (in-memory DB).`)
+  return apiBase
+}
+
+if (OWNED_URL) {
+  const apiBase = await startApi()
+  console.log(`run-smokes: starting \`vite preview\` on ${BASE}…`)
+
   // --host 127.0.0.1: vite otherwise binds only IPv6 `localhost`, and every
-  // smoke targets http://127.0.0.1 (same flag smoke.mjs uses).
+  // smoke targets http://127.0.0.1. WEMBLY_API makes the preview proxy point
+  // /api and /auth at the temporary API above.
   preview = spawn(
     process.execPath,
     ['node_modules/vite/bin/vite.js', 'preview', '--port', PORT, '--strictPort', '--host', '127.0.0.1'],
-    { stdio: 'ignore' },
+    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WEMBLY_API: apiBase } },
   )
+  preview.stdout.on('data', chunk => (previewLog += String(chunk)))
+  preview.stderr.on('data', chunk => (previewLog += String(chunk)))
+
   let up = false
   for (let i = 0; i < 60 && !up; i += 1) {
+    if (preview.exitCode !== null) break
     await sleep(500)
     up = await probe()
   }
   if (!up) {
-    preview.kill('SIGTERM')
-    console.error(`run-smokes: preview on ${BASE} never became reachable (port taken by a non-HTTP process?).`)
+    stop()
+    console.error(`run-smokes: preview on ${BASE} never became reachable.`)
+    if (previewLog.trim()) console.error(previewLog.trim())
     process.exit(1)
   }
   console.log(`run-smokes: preview ready on ${BASE} (started by this runner).`)
 } else if (!(await probe())) {
-  console.error(`run-smokes: ${BASE} unreachable and no URL to auto-start — set URL or start a server.`)
+  console.error(`run-smokes: ${BASE} unreachable — set URL to a running preview + API.`)
   process.exit(1)
 }
 
@@ -104,8 +204,7 @@ if (!preview) {
     if (dev.ok) {
       console.warn(
         `run-smokes: WARNING — ${BASE} is a vite DEV server (sources, not dist); smokes will run against it.\n` +
-          'run-smokes: for a guaranteed built-bundle run use `WEMBLY_PORT=<free port> npm run smokes`\n' +
-          'run-smokes: or point URL at `npm run preview` output.',
+          'run-smokes: for a guaranteed built-bundle run use `pnpm smokes` (starts its own preview + API).',
       )
     }
   } catch {}
@@ -116,15 +215,6 @@ for (const file of SMOKES) {
   console.log(`\n=== ${file} ===`)
   results.push(await run(file))
 }
-
-const stop = () => {
-  if (preview) {
-    try {
-      preview.kill('SIGTERM')
-    } catch {}
-  }
-}
-process.on('exit', stop)
 
 console.log('\n=== smoke summary ===')
 for (const r of results) {

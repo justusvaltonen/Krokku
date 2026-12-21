@@ -23,7 +23,7 @@
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
 
-const BASE = process.env.URL || 'http://127.0.0.1:4173'
+const BASE = process.env.URL || 'http://127.0.0.1:4100'
 const SHOTS = 'shots-verify'
 mkdirSync(SHOTS, { recursive: true })
 const fails = []

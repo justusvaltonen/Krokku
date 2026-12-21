@@ -161,6 +161,24 @@ export function isDisqualified(event: WrestlingEvent, playerId: string): boolean
   return !event.ended && event.disqualified.includes(playerId)
 }
 
+/** Banner line: the round number and how many event rounds are left. */
+export function roundSummary(event: WrestlingEvent): string {
+  return `Round ${event.round} · ${event.roundsRemaining} round(s) left`
+}
+
+/** Event round (1 = first round) where the crowd wakes up and starts betting. */
+export const CROWD_WAKE_ROUND = 2
+
+/** True from the second round of the event onward (and for the rest of it). */
+export function crowdAwake(event: WrestlingEvent): boolean {
+  return event.round - event.startedRound + 1 >= CROWD_WAKE_ROUND
+}
+
+/** Banner line for the crowd just outside the ring. */
+export function crowdLine(event: WrestlingEvent): string {
+  return crowdAwake(event) ? 'Crowd is awake and taking bets' : 'Crowd is watching quietly'
+}
+
 /** One-line summary for the event log (non-graphic, readable). */
 export function describeWrestling(event: WrestlingEvent): string {
   if (event.ended) return event.outcome
