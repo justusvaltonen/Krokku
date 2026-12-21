@@ -17,6 +17,21 @@ export const WRESTLING_SPECTACLE_ID = 'finishers' as const
 /** Offset of the tree prop behind the action in the spectacle scene. */
 export const STAGE_TREE_OFFSET = 3.2
 
+/** Version 05 timeline end of the opening build-up (entrance, tie-up, corner climb). */
+export const STAGE_INTRO_END = 5.2
+
+export type FinisherClip = { from: number; to: number }
+
+/**
+ * Finisher clips of version 05, in order. One clip plays at each round end.
+ * Times are cut just before the next beat so the hold frame keeps its label.
+ */
+export const STAGE_FINISHER_CLIPS: readonly FinisherClip[] = [
+  { from: 5.2, to: 6.99 },
+  { from: 7.0, to: 10.79 },
+  { from: 10.8, to: 13.29 },
+]
+
 export type WrestlingStage = {
   group: THREE.Group
   rigs: RigPair
