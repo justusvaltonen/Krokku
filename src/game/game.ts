@@ -50,7 +50,7 @@ import { FINISH_NORM, START_NORM, gatesInOrder, groundY, toWorld } from './world
 import type { WemblyCourse } from './world'
 import { OBJECT_SPECS } from './objectTypes'
 import { resolveObstacle } from './collide'
-import { ROSTER, clubIdentity } from './club'
+import { ROSTER, clubIdentity, cssColor } from './club'
 import type { ClubIdentity } from './club'
 import {
   TOUCHING,
@@ -213,6 +213,9 @@ export class WemblyGame {
   private readonly stylePreview = $('style-preview')
   private readonly styleBtn = $('style-cycle')
   private readonly partyBtn = $('party-cycle')
+  private readonly scoreboardEl = $('scoreboard')
+  private readonly scoreRowsEl = $('score-rows')
+  private scoreSig = ''
 
   private angle = 0.35
   private handleHeight = 0.2
@@ -1863,7 +1866,37 @@ export class WemblyGame {
     this.nextMarker.group.scale.setScalar(pulse)
   }
 
+  /** Party scoreboard: name, gates passed, medicating sit-out and current turn. */
+  private renderScoreboard(): void {
+    const party = this.partySize > 1
+    this.scoreboardEl.classList.toggle('hidden', !party)
+    if (!party) {
+      this.scoreRowsEl.innerHTML = ''
+      return
+    }
+    this.scoreRowsEl.innerHTML = this.balls
+      .slice(0, this.partySize)
+      .map(ball => {
+        const player = ROSTER.find(p => p.id === ball.playerId)
+        const turn = ball.playerId === this.identity.playerId
+        const medicating = ball.sitOut > 0
+        const tags =
+          (turn ? '<em class="turn">TURN</em>' : '') +
+          (medicating ? '<em class="medic" title="Urgent medicating: misses the next turn">MEDICATING</em>' : '')
+        return `<li class="score-row${turn ? ' active' : ''}" data-player-id="${ball.playerId}" data-turn="${turn}" data-medicating="${medicating}" style="--player:${cssColor(player?.color ?? 0x4fa3d1)}"><span class="score-dot"></span><span class="score-name">${player?.name ?? ball.playerId}</span><span class="score-gates" title="Gates passed">${Math.min(ball.cleared, this.gates.length)} / ${this.gates.length}</span>${tags}</li>`
+      })
+      .join('')
+  }
+
   private updateHud(): void {
+    const sig =
+      this.partySize > 1
+        ? [this.partySize, this.identity.playerId, ...this.balls.slice(0, this.partySize).map(b => `${b.cleared},${b.finished},${b.sitOut}`)].join('|')
+        : 'solo'
+    if (sig !== this.scoreSig) {
+      this.scoreSig = sig
+      this.renderScoreboard()
+    }
     this.turnsEl.textContent = String(this.turns)
     this.partyBtn.textContent = `PARTY: ${this.partySize} PLAYER${this.partySize === 1 ? '' : 'S'} — P TO CHANGE`
     this.gateEl.textContent = this.currentGate < this.gates.length ? `${this.currentGate + 1} / ${this.gates.length}` : 'FINISH'

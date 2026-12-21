@@ -39,6 +39,17 @@ h1 { margin: 3px 0 0; color: var(--ink); font-size: clamp(28px, 4vw, 54px); line
 .telemetry-grid div:last-child { border-right: 0; }
 .telemetry-grid span, .readout span { display: block; color: var(--muted); font: 500 9px 'DM Mono', monospace; letter-spacing: .08em; }
 .telemetry-grid strong { display: block; margin-top: 4px; overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+/* Party scoreboard: shown for party games (2+ players), hidden in a solo game. */
+.scoreboard { padding-bottom: 11px; }
+.score-rows { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.score-row { display: flex; align-items: center; gap: 7px; padding: 3px 7px; border-radius: 8px; color: var(--ink); font: 500 11px 'DM Mono', monospace; }
+.score-row.active { background: rgba(255,255,255,.08); box-shadow: inset 2px 0 0 var(--player, var(--yellow)); }
+.score-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--player, var(--ink)); }
+.score-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score-gates { color: var(--muted); white-space: nowrap; }
+.score-row em { flex: none; padding: 2px 5px; border-radius: 999px; font-style: normal; font-size: 8px; letter-spacing: .08em; }
+.score-row .turn { color: #1d3025; background: var(--mint); }
+.score-row .medic { color: #2a1a16; background: var(--coral); }
 .meter-row { display: flex; align-items: center; gap: 10px; margin-top: 15px; color: var(--muted); font: 500 9px 'DM Mono', monospace; letter-spacing: .1em; }
 .meter { flex: 1; height: 6px; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,.1); }
 .meter i { display: block; width: 0%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--yellow), var(--coral)); transition: width .08s linear; }

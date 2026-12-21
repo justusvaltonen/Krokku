@@ -17,7 +17,9 @@ Compiled 2026-10-13 after the daily build failed.
   a chance (0.5, injected roll) to miss the next turn for urgent medicating.
   Tests: [tests/touching.test.ts](tests/touching.test.ts) (25 tests) · typecheck 0 ·
   **319/319 tests** · build 0 · browser smoke [verify-touching.mjs](verify-touching.mjs)
-  **64/64 PASS, 0 errors** (solo default, `P` to five players). Smokes pick their
+  Party games show a HUD scoreboard: name, gates passed, TURN tag and a
+MEDICATING tag for a sit-out; it is hidden in a solo game. **ALL PASS** (solo
+default, `P` to five players). Smokes pick their
   party; no turn hand-off hack needed. `verify-auth.mjs` could not run in
   this local pass: an existing Vite dev server (PID 20108, port 5173) holds the
   project command lock; the other 9/10 smokes passed.

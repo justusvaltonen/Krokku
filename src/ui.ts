@@ -19,6 +19,10 @@ export function setUi(): void {
       </div>
     </header>
     <main class="hud">
+      <section class="card scoreboard hidden" id="scoreboard" aria-label="Party scoreboard">
+        <div class="card-label">PARTY SCOREBOARD</div>
+        <ol class="score-rows" id="score-rows"></ol>
+      </section>
       <section class="card telemetry">
         <div class="card-label">COURSE TELEMETRY</div>
         <div class="telemetry-grid">
