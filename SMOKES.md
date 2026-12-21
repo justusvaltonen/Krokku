@@ -44,14 +44,15 @@ pnpm smokes
 |---|-------|----------|-------|
 | 1 | `verify-auth.mjs` | P1.5 accounts: register/login/forgot/reset, progress + game records, drafts, admin ban/unban, Google disabled-note, offline degradation | **Own stack** — spawns its own API + Vite dev; ports **5601 + 8891** must be free |
 | 2 | `verify-prod.mjs` | Production bundle: real shot + turn counter, ball motion, editor palette + Test Play round-trip | runner's preview + temporary API |
-| 3 | `verify-club.mjs` | B5 full-club presentation: nameplate colours, active club out, roster stowed, windup → drive-through | runner's preview + temporary API |
-| 4 | `verify-chairs-clubs.mjs` | P2: chairs + clubs against the **rebuilt editor build** — palette pointer placement, ROUTE OPEN, Test Play boots the draft, chair moves-once/bank contract in the live loop, club presentation, BACK TO EDITOR round-trip | runner's preview + temporary API |
-| 5 | `verify-jump.mjs` | B7 jump-clearance overlay: threshold label, live inspector edits, top-down view, toggle/deselect hiding, ALWAYS COLLIDES | runner's preview + temporary API |
-| 6 | `verify-route.mjs` | B6/B9 route validation: OPEN → injected wall flips BLOCKED → Test Play refused with reason → removal revalidates → launch | runner's preview + temporary API |
-| 7 | `verify-styles.mjs` | B10/B11 hitting styles: H-cycling through the canonical five, pose/label/hint, identity colours constant, real Whipping shot settles with the style line | runner's preview + temporary API |
-| 8 | `verify-trees.mjs` | B3/B4 trees: all four tree types placed through the real pointer path, editor screenshot, Test Play, draft restore | runner's preview + temporary API |
-| 9 | `verify-wrestling.mjs` | B8 wrestling at the Big Tree: forced trigger/no-trigger, DQ + vote tally, real shot advances the round, 3/3 wait vote blocks play, event end + reset | runner's preview + temporary API |
-| 10 | `verify-touching.mjs` | Multiplayer turn rules: solo default + P picks the 5-player party, turn rotation, ball-ball contact, Balls Touching prompt (extra shot vs Newton's cradle), clean blast, foot hit + urgent medicating sit-out | runner's preview + temporary API |
+| 3 | `verify-hud.mjs` | Desktop HUD layout at 1280x720, 1366x768, 1920x1080: party scoreboard rows + controls card buttons stay on screen, uncovered and readable (also with keys open); narrow sizes 320, 360 and 720 px wide do not overflow | runner's preview + temporary API |
+| 4 | `verify-club.mjs` | B5 full-club presentation: nameplate colours, active club out, roster stowed, windup → drive-through | runner's preview + temporary API |
+| 5 | `verify-chairs-clubs.mjs` | P2: chairs + clubs against the **rebuilt editor build** — palette pointer placement, ROUTE OPEN, Test Play boots the draft, chair moves-once/bank contract in the live loop, club presentation, BACK TO EDITOR round-trip | runner's preview + temporary API |
+| 6 | `verify-jump.mjs` | B7 jump-clearance overlay: threshold label, live inspector edits, top-down view, toggle/deselect hiding, ALWAYS COLLIDES | runner's preview + temporary API |
+| 7 | `verify-route.mjs` | B6/B9 route validation: OPEN → injected wall flips BLOCKED → Test Play refused with reason → removal revalidates → launch | runner's preview + temporary API |
+| 8 | `verify-styles.mjs` | B10/B11 hitting styles: H-cycling through the canonical five, pose/label/hint, identity colours constant, real Whipping shot settles with the style line | runner's preview + temporary API |
+| 9 | `verify-trees.mjs` | B3/B4 trees: all four tree types placed through the real pointer path, editor screenshot, Test Play, draft restore | runner's preview + temporary API |
+| 10 | `verify-wrestling.mjs` | B8 wrestling at the Big Tree: forced trigger/no-trigger, DQ + vote tally, real shot advances the round, 3/3 wait vote blocks play, event end + reset | runner's preview + temporary API |
+| 11 | `verify-touching.mjs` | Multiplayer turn rules: solo default + P picks the 5-player party, turn rotation, ball-ball contact, Balls Touching prompt (extra shot vs Newton's cradle), clean blast, foot hit + urgent medicating sit-out | runner's preview + temporary API |
 
 ## Running one smoke manually
 

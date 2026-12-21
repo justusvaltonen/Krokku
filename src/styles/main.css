@@ -34,7 +34,8 @@ h1 { margin: 3px 0 0; color: var(--ink); font-size: clamp(28px, 4vw, 54px); line
 
 /* Top and bottom are pinned so tall HUD stacks (party scoreboard + controls)
    scroll inside the column instead of running off the top of the screen. */
-.hud { position: absolute; left: 26px; top: 140px; bottom: 76px; width: min(366px, calc(100vw - 52px)); display: grid; gap: 10px; align-content: start; overflow-x: hidden; overflow-y: auto; padding: 2px 6px 6px 2px; scrollbar-width: thin; scrollbar-color: rgba(255, 245, 212, .28) transparent; }
+.hud { position: absolute; left: 26px; top: 140px; bottom: 76px; width: min(366px, calc(100vw - 52px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; overflow-x: hidden; overflow-y: auto; padding: 2px 6px 6px 2px; scrollbar-width: thin; scrollbar-color: rgba(255, 245, 212, .28) transparent; }
+.hud > * { min-width: 0; }
 .hud::-webkit-scrollbar { width: 4px; }
 .hud::-webkit-scrollbar-thumb { border-radius: 999px; background: rgba(255, 245, 212, .28); }
 .card { pointer-events: auto; padding: 15px 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); box-shadow: 0 14px 36px rgba(0,0,0,.18); backdrop-filter: blur(12px); }
@@ -45,7 +46,7 @@ h1 { margin: 3px 0 0; color: var(--ink); font-size: clamp(28px, 4vw, 54px); line
 .telemetry-grid strong { display: block; margin-top: 4px; overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 /* Party scoreboard: shown for party games (2+ players), hidden in a solo game. */
 .scoreboard { padding-bottom: 11px; }
-.score-rows { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.score-rows { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .score-row { display: flex; align-items: center; gap: 7px; padding: 3px 7px; border-radius: 8px; color: var(--ink); font: 500 11px 'DM Mono', monospace; }
 .score-row.active { background: rgba(255,255,255,.08); box-shadow: inset 2px 0 0 var(--player, var(--yellow)); }
 .score-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--player, var(--ink)); }
@@ -185,7 +186,8 @@ button:hover { background: rgba(255, 211, 92, .12); }
 }
 
 @media (max-width: 720px) {
-  .topbar { top: 14px; left: 15px; right: 15px; }
+  .topbar { top: 14px; left: 15px; right: 15px; flex-wrap: wrap; gap: 6px; }
+  .topbar-right { min-width: 0; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
   .hud { left: 15px; top: auto; bottom: 55px; max-height: calc(100vh - 80px); width: min(340px, calc(100vw - 30px)); }
   .controls { display: none; }
   .legend { right: 15px; bottom: 18px; max-width: 190px; font-size: 8px; line-height: 1.5; text-align: right; }

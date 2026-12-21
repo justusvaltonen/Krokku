@@ -24,6 +24,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const SMOKES = [
   'verify-auth.mjs', // P1.5 accounts — own stack (ports 5601 + 8891)
   'verify-prod.mjs', // production bundle: real shot, turn counter, editor round-trip
+  'verify-hud.mjs', // desktop HUD layout: scoreboard rows + controls card on screen; narrow layout no overflow
   'verify-club.mjs', // B5 full-club presentation
   'verify-chairs-clubs.mjs', // P2 editor -> Test Play -> chair contract + clubs
   'verify-jump.mjs', // B7 jump-clearance overlay
