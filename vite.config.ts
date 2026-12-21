@@ -8,7 +8,12 @@ import { defineConfig } from 'vitest/config'
 // point Vite at its own isolated API instance.
 const apiTarget = process.env.WEMBLY_API ?? 'http://127.0.0.1:8787'
 
+// WEMBLY_BASE sets the public asset base. GitHub Pages serves the site under
+// /Krokku/, while local builds keep the root base.
+const base = process.env.WEMBLY_BASE ?? '/'
+
 export default defineConfig({
+  base,
   server: {
     proxy: {
       '/api': apiTarget,
