@@ -1072,9 +1072,6 @@ export class WemblyGame {
         // Return movable obstacles are not auto-repositioned; reset the moved flag.
         obstacle.moved = false
       }
-      obstacle.moved = hit.moved
-      if (hit.wobbleDelta > 0) this.wobble = Math.min(1, this.wobble + hit.wobbleDelta)
-      if (hit.message) this.event(hit.message)
     }
     this.resetBall()
     this.event('Wembly reset. The bicycle remains sacred.')
