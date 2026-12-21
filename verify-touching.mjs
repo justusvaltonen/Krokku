@@ -68,9 +68,26 @@ const quickShot = async (holdMs = 260) => {
   await page.waitForTimeout(holdMs)
   await page.keyboard.up('Space')
 }
+const dismissHandoff = async () => {
+  if (await page.locator('#handoff').isVisible()) {
+    await page.locator('#handoff-start').click()
+    await page.waitForTimeout(80)
+  }
+}
+const handoffInfo = () =>
+  page.evaluate(() => {
+    const el = document.getElementById('handoff')
+    const visible = !el.classList.contains('hidden')
+    const colour = getComputedStyle(el).getPropertyValue('--player').trim()
+    const nameColour = getComputedStyle(document.getElementById('handoff-name')).color
+    return { visible, colour, nameColour, title: document.getElementById('handoff-name').textContent.trim() }
+  })
+const rowColour = playerId =>
+  page.$eval(`#scoreboard .score-row[data-player-id="${playerId}"]`, el => getComputedStyle(el).getPropertyValue('--player').trim())
 const restart = async () => {
   await page.keyboard.press('KeyR')
   const s = await waitFor(x => x.turns === 0 && x.party.activePlayerId === 'generic' && x.winnerId === null)
+  await dismissHandoff()
   return s
 }
 const ballOf = (s, id) => s.party.players.find(p => p.playerId === id)
@@ -95,6 +112,7 @@ check((await page.locator('#controls-toggle').innerText()).trim() === 'HIDE KEYS
 await page.locator('#controls-toggle').click()
 check(await page.locator('#controls-keys').isHidden(), 'controls toggle closes the key list again')
 check(await page.locator('#restart').isVisible(), 'restart button stays visible with the key list closed')
+check((await handoffInfo()).visible === false, 'no pass-the-device prompt in a solo game')
 for (let i = 0; i < 4; i += 1) {
   await page.keyboard.press('KeyP')
   await page.waitForTimeout(120)
@@ -115,6 +133,17 @@ check(rows.every(r => r.text.includes('0 / ')), 'scoreboard shows zero gates pas
 check(rows.filter(r => r.turn === 'true').length === 1 && rows.find(r => r.turn === 'true')?.id === 'generic', 'scoreboard marks Generic for the current turn')
 check(rows.every(r => r.medicating === 'false' && !r.text.includes('MEDICATING')), 'no player is medicating at the start')
 check(rows.find(r => r.id === 'generic')?.text.includes('Generic Croquet Player'), 'scoreboard shows player names')
+let ho = await handoffInfo()
+check(ho.visible === true, 'pass-the-device prompt shows before the first party turn')
+check(ho.title === 'Generic Croquet Player', `prompt names the next player (got "${ho.title}")`)
+check(ho.colour === (await rowColour('generic')) && ho.colour.length > 0, `prompt uses the scoreboard player colour (${ho.colour})`)
+check((await status()) === 'HANDOFF', `status pill shows HANDOFF while the prompt is up (got ${await status()})`)
+await page.screenshot({ path: `${SHOTS}/touching-handoff.png` })
+await page.locator('#handoff-start').click()
+await page.waitForTimeout(100)
+ho = await handoffInfo()
+check(ho.visible === false && (await snap()).handoff === null, 'START TURN closes the prompt')
+check((await status()) === 'AIMING', `status returns to AIMING after the prompt closes (got ${await status()})`)
 await page.waitForTimeout(200)
 
 // --- 1. party of five on the course ----------------------------------------
@@ -147,6 +176,20 @@ check(rows.filter(r => r.turn === 'true').length === 1 && rows.find(r => r.turn 
 check(state.clubShown === true && state.stowed.length === 4 && state.stowed.every(s => s.clubShown === false), 'new active club is out, the rest are stowed')
 check(state.stowed.some(s => s.playerId === 'generic' && s.clubShown === false), 'previous player returned to the bench with club stowed')
 check(state.touching.awaiting === false, 'turn advanced without a touching prompt')
+ho = await handoffInfo()
+check(ho.visible === true && ho.title === 'REST-API', `handoff prompt names REST-API after the shot settles (got "${ho.title}")`)
+check(ho.colour === (await rowColour('rest-api')), `new turn prompt uses REST-API's scoreboard colour (${ho.colour})`)
+await page.screenshot({ path: `${SHOTS}/touching-handoff-rest.png` })
+const turnsAtHandoff = state.turns
+await page.keyboard.down('Space')
+await page.waitForTimeout(250)
+const handoffPill = await status()
+await page.keyboard.up('Space')
+await page.waitForTimeout(100)
+ho = await handoffInfo()
+state = await snap()
+check(ho.visible === false && handoffPill === 'AIMING', `Space closes the prompt without starting a shot (status=${handoffPill})`)
+check(state.turns === turnsAtHandoff && state.handoff === null, 'closing the prompt with Space changed no turn and no shot')
 
 // --- 3. balls touch each other (real physics loop) --------------------------
 state = await restart()
@@ -220,6 +263,11 @@ check(cleanLog.some(l => l.includes("NEWTON'S CRADLE") && l.includes('clean hit'
 await page.screenshot({ path: `${SHOTS}/touching-clean.png` })
 const cleanSettled = await waitSettled(s => s.party.activePlayerId === 'rest-api', 25000)
 check(cleanSettled.sawPlay === true && cleanSettled.state !== null, 'blasted ball settles and the turn passes to REST-API')
+ho = await handoffInfo()
+check(ho.visible === true && ho.title === 'REST-API', 'pass-the-device prompt also shows after the turn changes')
+await page.keyboard.press('Enter')
+await page.waitForTimeout(100)
+check((await handoffInfo()).visible === false && (await status()) === 'AIMING', 'Enter closes the prompt after the turn changes')
 state = await snap()
 const blasted = ballOf(state, 'rest-api')
 const blastDistance = dist(blasted, cleanTarget)
@@ -247,6 +295,7 @@ check(footLog.some(l => l.includes('misses the next turn for urgent medicating')
 await page.screenshot({ path: `${SHOTS}/touching-foot.png` })
 const footSettled = await waitSettled(s => s.party.activePlayerId === 'rest-api', 20000)
 check(footSettled.sawPlay === true && footSettled.state !== null, 'dribbled own ball settles and the turn passes to REST-API')
+await dismissHandoff()
 state = await snap()
 const otherAfter = ballOf(state, 'crazyjew666')
 check(dist(otherAfter, otherBefore) < 0.01, `foot hit left the other ball untouched (moved ${dist(otherAfter, otherBefore).toFixed(3)} m)`)

@@ -217,6 +217,11 @@ export class WemblyGame {
   private readonly scoreRowsEl = $('score-rows')
   private readonly controlsToggle = $('controls-toggle')
   private readonly controlsKeys = $('controls-keys')
+  private readonly handoffEl = $('handoff')
+  private readonly handoffNameEl = $('handoff-name')
+  private readonly handoffStart = $('handoff-start')
+  /** Player id shown on the pass-the-device prompt (null when it is hidden). */
+  private handoff: string | null = null
   private scoreSig = ''
   private controlsOpen = false
 
@@ -546,6 +551,35 @@ export class WemblyGame {
     if (announce) this.event(`${this.identity.playerName}'s turn.`)
   }
 
+  /** Party mode: block play behind a short pass-the-device prompt for this player. */
+  private showHandoff(playerId: string): void {
+    if (this.partySize <= 1 || this.won) {
+      this.hideHandoff()
+      return
+    }
+    const identity = clubIdentity(playerId)
+    this.handoff = playerId
+    this.handoffNameEl.textContent = identity.playerName
+    this.handoffEl.style.setProperty('--player', identity.cssColor)
+    this.handoffEl.classList.remove('hidden')
+    this.updateHud()
+  }
+
+  private hideHandoff(): void {
+    if (this.handoff === null) {
+      this.handoffEl.classList.add('hidden')
+      return
+    }
+    this.handoff = null
+    this.handoffEl.classList.add('hidden')
+    this.updateHud()
+  }
+
+  private dismissHandoff(): void {
+    if (this.handoff === null) return
+    this.hideHandoff()
+  }
+
   /** Nameplate shows the active player's name + portrait in their club colour. */
   private wireNameplate(): void {
     this.playerNameEl.textContent = this.identity.playerName
@@ -598,6 +632,7 @@ export class WemblyGame {
       gates: number
       choices: string[]
     }
+    handoff: { playerId: string; name: string; cssColor: string } | null
   } {
     const club = this.character.userData.club as
       | { grip: THREE.Mesh; accent: THREE.Mesh; marker: THREE.Mesh }
@@ -640,6 +675,12 @@ export class WemblyGame {
         gates: this.touchingChoice?.gates ?? 0,
         choices: [...TOUCHING_CHOICES],
       },
+      handoff: this.handoff
+        ? (() => {
+            const id = clubIdentity(this.handoff)
+            return { playerId: this.handoff, name: id.playerName, cssColor: id.cssColor }
+          })()
+        : null,
       clubColors: club
         ? {
             grip: (club.grip.material as THREE.MeshStandardMaterial).color.getHex(),
@@ -742,6 +783,7 @@ export class WemblyGame {
       if (this.shotInMotion || this.striking || this.touchingChoice || this.won) return false
       const index = this.balls.findIndex(ball => ball.playerId === playerId)
       if (index < 0 || index >= this.partySize || this.balls[index].finished) return false
+      this.hideHandoff()
       this.applyActivePlayer(index, false)
       return true
     },
@@ -953,6 +995,7 @@ export class WemblyGame {
       return
     }
     this.applyActivePlayer(result.index, false)
+    this.showHandoff(this.identity.playerId)
     const prefix = notes.length ? `${notes.join(' ')} ` : ''
     this.event(`${prefix}${this.identity.playerName}'s turn.`)
   }
@@ -1184,10 +1227,15 @@ export class WemblyGame {
       if (event.code === 'KeyV' && !event.repeat) this.toggleVectors()
       if (event.code === 'KeyZ') this.cycleWobble()
       if (event.code === 'KeyG') this.cycleGrass()
-      if (event.code === 'KeyL' && !this.shotInMotion && !this.striking) this.openLuckshot()
+      if (event.code === 'KeyL' && !this.shotInMotion && !this.striking && !this.handoff) this.openLuckshot()
       if (event.code === 'KeyR') this.restart()
+      if ((event.code === 'Enter' || event.code === 'NumpadEnter') && this.handoff && !event.repeat) this.dismissHandoff()
       if (event.code === 'Space') {
         event.preventDefault()
+        if (this.handoff) {
+          if (!event.repeat) this.dismissHandoff()
+          return
+        }
         if (!this.shotInMotion && !this.won && !this.luckModal.classList.contains('hidden')) return
         if (!this.shotInMotion && !this.won && !this.charging && !this.striking) {
           if (this.refuseBlockedShot()) return
@@ -1203,7 +1251,7 @@ export class WemblyGame {
       if (event.code === 'KeyY' && !this.luckModal.classList.contains('hidden')) this.closeLuckshot(true)
     })
     this.renderer.domElement.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || this.shotInMotion || this.won || this.striking || !this.luckModal.classList.contains('hidden')) return
+      if (event.button !== 0 || this.shotInMotion || this.won || this.striking || this.handoff || !this.luckModal.classList.contains('hidden')) return
       if (this.refuseBlockedShot()) return
       this.charging = true
       this.power = 0
@@ -1259,6 +1307,7 @@ export class WemblyGame {
     this.styleBtn.addEventListener('click', () => this.cycleHittingStyle())
     this.partyBtn.addEventListener('click', () => this.cyclePartySize())
     this.controlsToggle.addEventListener('click', () => this.toggleControls())
+    this.handoffStart.addEventListener('click', () => this.dismissHandoff())
   }
 
   /** Show or hide the key list; the action buttons stay visible either way. */
@@ -1461,6 +1510,8 @@ export class WemblyGame {
     })
     this.status.classList.remove('win')
     this.applyActivePlayer(0, false)
+    if (this.partySize > 1) this.showHandoff(this.identity.playerId)
+    else this.hideHandoff()
     this.updateHud()
   }
 
@@ -1921,7 +1972,9 @@ export class WemblyGame {
     this.tamperFill.style.width = `${(clampTamper(this.tamper) / TAMPER.max) * 100}%`
     this.tamperCount.textContent = `x${clampTamper(this.tamper)}`
     if (!this.won) {
-      this.status.textContent = this.shotInMotion
+      this.status.textContent = this.handoff
+        ? 'HANDOFF'
+        : this.shotInMotion
         ? 'BALL IN PLAY'
         : this.striking
           ? 'STRIKE'

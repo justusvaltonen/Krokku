@@ -88,6 +88,15 @@ export function setUi(): void {
       <div id="wrestling-move"></div>
       <div class="wrestling-outcome" id="wrestling-outcome"></div>
     </div>
+    <div id="handoff" class="handoff hidden" role="dialog" aria-modal="true" aria-labelledby="handoff-name">
+      <div class="handoff-card">
+        <div class="eyebrow">PASS THE DEVICE</div>
+        <div class="handoff-next"><span class="score-dot"></span><span>NEXT TURN</span></div>
+        <h2 id="handoff-name">Generic Croquet Player</h2>
+        <p>Take your shot when you are ready.</p>
+        <button id="handoff-start" class="primary">START TURN</button>
+      </div>
+    </div>
     <div id="account-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Wembly account">
       <div class="modal-card account-card">
         <div class="eyebrow">WEMBLY ACCOUNT</div>
