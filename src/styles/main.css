@@ -74,6 +74,10 @@ h1 { margin: 3px 0 0; color: var(--ink); font-size: clamp(28px, 4vw, 54px); line
 .style-text > span { color: var(--muted); font: 500 9px 'DM Mono', monospace; letter-spacing: .08em; }
 .style-text b { color: var(--ink); font: 600 13px 'DM Mono', monospace; }
 .style-text em { color: var(--muted); font-size: 10px; font-style: normal; line-height: 1.3; }
+.controls-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.controls > button { margin-top: 9px; padding: 8px 10px; }
+.controls-toggle { width: auto; margin: 0; padding: 4px 9px; border-radius: 999px; font-size: 9px; letter-spacing: .08em; }
+.controls-keys { padding-top: 1px; }
 .controls p { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.35; }
 kbd { display: inline-block; padding: 2px 5px; border: 1px solid rgba(255,255,255,.23); border-bottom-width: 2px; border-radius: 4px; color: var(--ink); font: 500 9px 'DM Mono', monospace; }
 button { width: 100%; margin-top: 13px; padding: 10px 12px; border: 1px solid rgba(255, 239, 167, .36); border-radius: 9px; background: transparent; color: var(--yellow); cursor: pointer; font: 600 11px 'DM Mono', monospace; letter-spacing: .06em; }

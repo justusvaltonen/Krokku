@@ -215,7 +215,10 @@ export class WemblyGame {
   private readonly partyBtn = $('party-cycle')
   private readonly scoreboardEl = $('scoreboard')
   private readonly scoreRowsEl = $('score-rows')
+  private readonly controlsToggle = $('controls-toggle')
+  private readonly controlsKeys = $('controls-keys')
   private scoreSig = ''
+  private controlsOpen = false
 
   private angle = 0.35
   private handleHeight = 0.2
@@ -1255,6 +1258,15 @@ export class WemblyGame {
     this.vectorsBtn.addEventListener('click', () => this.toggleVectors())
     this.styleBtn.addEventListener('click', () => this.cycleHittingStyle())
     this.partyBtn.addEventListener('click', () => this.cyclePartySize())
+    this.controlsToggle.addEventListener('click', () => this.toggleControls())
+  }
+
+  /** Show or hide the key list; the action buttons stay visible either way. */
+  private toggleControls(): void {
+    this.controlsOpen = !this.controlsOpen
+    this.controlsKeys.classList.toggle('hidden', !this.controlsOpen)
+    this.controlsToggle.setAttribute('aria-expanded', String(this.controlsOpen))
+    this.controlsToggle.textContent = this.controlsOpen ? 'HIDE KEYS' : 'SHOW KEYS'
   }
 
   /** Cycle hitting style (H / HUD button): pose preview, label, club pivot. */

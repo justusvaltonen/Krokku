@@ -23,6 +23,34 @@ export function setUi(): void {
         <div class="card-label">PARTY SCOREBOARD</div>
         <ol class="score-rows" id="score-rows"></ol>
       </section>
+      <section class="card controls">
+        <div class="controls-head">
+          <div class="card-label">CONTROLS</div>
+          <button id="controls-toggle" class="controls-toggle" type="button" aria-expanded="false" aria-controls="controls-keys">SHOW KEYS</button>
+        </div>
+        <div id="controls-keys" class="controls-keys hidden">
+          <p><kbd>← →</kbd> aim <kbd>↑ ↓</kbd> handle height</p>
+          <p><kbd>SPACE</kbd> hold/release to strike</p>
+          <p><kbd>L</kbd> optional Luckshot · <kbd>Y/N</kbd> accept/decline</p>
+          <p><kbd>G</kbd> grass · <kbd>Z</kbd> wobble</p>
+          <p><kbd>Q/E</kbd> rotate · <kbd>=/-</kbd> zoom · <kbd>,/.</kbd> strafe · <kbd>C</kbd> reset cam</p>
+          <p><kbd>RMB</kbd> drag orbit · <kbd>Shift+RMB</kbd> pan · <kbd>wheel</kbd> zoom</p>
+          <p><kbd>T</kbd> tamper grass — power ↑ spread ↑</p>
+          <p><kbd>SPACE</kbd> hold winds the mallet — release swings</p>
+          <p><kbd>V</kbd> elevation vectors on/off</p>
+          <p><kbd>H</kbd> cycle hitting style — pose + bounded physics</p>
+          <p><kbd>K</kbd> stage camera on/off during the Big Tree event</p>
+          <p><kbd>1 2 3</kbd> pick a wrestling finisher at round end</p>
+          <p><kbd>1</kbd> extra shot · <kbd>2</kbd> Newton cradle when balls touch</p>
+          <p><kbd>P</kbd> party size 1–5 players (starts a fresh round)</p>
+        </div>
+        <button id="vectors-toggle">ELEVATION VECTORS: ON</button>
+        <button id="style-cycle">HITTING STYLE: ONE-HAND — H TO CYCLE</button>
+        <button id="party-cycle">PARTY: 1 PLAYER — P TO CHANGE</button>
+        <button id="open-editor">LEVEL EDITOR — design courses</button>
+        <button id="back-editor" class="hidden">◄ BACK TO EDITOR</button>
+        <button id="restart">RESET WEMBLY</button>
+      </section>
       <section class="card telemetry">
         <div class="card-label">COURSE TELEMETRY</div>
         <div class="telemetry-grid">
@@ -48,29 +76,6 @@ export function setUi(): void {
           </span>
         </div>
         <div class="event" id="event">Wembly is ready.</div>
-      </section>
-      <section class="card controls">
-        <div class="card-label">CONTROLS</div>
-        <p><kbd>← →</kbd> aim <kbd>↑ ↓</kbd> handle height</p>
-        <p><kbd>SPACE</kbd> hold/release to strike</p>
-        <p><kbd>L</kbd> optional Luckshot · <kbd>Y/N</kbd> accept/decline</p>
-        <p><kbd>G</kbd> grass · <kbd>Z</kbd> wobble</p>
-        <p><kbd>Q/E</kbd> rotate · <kbd>=/-</kbd> zoom · <kbd>,/.</kbd> strafe · <kbd>C</kbd> reset cam</p>
-        <p><kbd>RMB</kbd> drag orbit · <kbd>Shift+RMB</kbd> pan · <kbd>wheel</kbd> zoom</p>
-        <p><kbd>T</kbd> tamper grass — power ↑ spread ↑</p>
-        <p><kbd>SPACE</kbd> hold winds the mallet — release swings</p>
-        <p><kbd>V</kbd> elevation vectors on/off</p>
-        <p><kbd>H</kbd> cycle hitting style — pose + bounded physics</p>
-        <p><kbd>K</kbd> stage camera on/off during the Big Tree event</p>
-        <p><kbd>1 2 3</kbd> pick a wrestling finisher at round end</p>
-        <p><kbd>1</kbd> extra shot · <kbd>2</kbd> Newton cradle when balls touch</p>
-        <p><kbd>P</kbd> party size 1–5 players (starts a fresh round)</p>
-        <button id="vectors-toggle">ELEVATION VECTORS: ON</button>
-        <button id="style-cycle">HITTING STYLE: ONE-HAND — H TO CYCLE</button>
-        <button id="party-cycle">PARTY: 1 PLAYER — P TO CHANGE</button>
-        <button id="open-editor">LEVEL EDITOR — design courses</button>
-        <button id="back-editor" class="hidden">◄ BACK TO EDITOR</button>
-        <button id="restart">RESET WEMBLY</button>
       </section>
     </main>
     <footer class="legend"><span class="dot gold"></span> gates <span class="dot red"></span> player balls <span class="dot blue"></span> sacred bicycle <span class="dot coral"></span> movable chair</footer>
