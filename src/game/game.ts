@@ -66,8 +66,8 @@ import {
   wrestlingTriggers,
 } from './wrestling'
 import type { WrestlingEvent, WrestlingVariant } from './wrestling'
-import { beatAt } from '../wrestling-spectacle/variants'
-import { STAGE_TREE_OFFSET, createWrestlingStage } from './wrestlingStage'
+import { beatAt, cameraFor } from '../wrestling-spectacle/variants'
+import { STAGE_TREE_OFFSET, WRESTLING_SPECTACLE_ID, createWrestlingStage } from './wrestlingStage'
 import type { WrestlingStage } from './wrestlingStage'
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
@@ -233,7 +233,16 @@ export class WemblyGame {
   /** In-world stage that plays the SmackDown Finishers spectacle (B8). */
   private wrestlingStage: WrestlingStage | null = null
   private wrestlingTime = 0
-  private wrestlingBeat = ''
+  private wrestlingMoveText = ''
+  /** Stage camera follows the show; K turns it off so the player aims with their own camera. */
+  private wrestlingCamOn = true
+  /** 0..1 blend from the player camera to the stage camera at event start. */
+  private wrestlingCamBlend = 0
+  private readonly camShotPos = new THREE.Vector3()
+  private readonly camShotTarget = new THREE.Vector3()
+  private readonly camFromPos = new THREE.Vector3()
+  private readonly camFromTarget = new THREE.Vector3()
+  private readonly camLook = new THREE.Vector3()
 
   constructor(canvas: HTMLCanvasElement, course: WemblyCourse) {
     this.course = course
@@ -414,7 +423,7 @@ export class WemblyGame {
       outcome: string
       blocksPlay: boolean
     } | null
-    spectacle: { version: string; time: number; beat: string; visible: boolean } | null
+    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean } | null
     hittingStyle: { id: string; label: string; speedMul: number; extraSpreadRad: number; mirrored: boolean }
     ball: { x: number; z: number }
     aimAngle: number
@@ -477,6 +486,7 @@ export class WemblyGame {
             time: this.wrestlingTime,
             beat: beatAt(this.wrestlingStage.version, this.wrestlingTime),
             visible: this.wrestlingStage.group.visible,
+            cameraOn: this.wrestlingCamOn,
           }
         : null,
     }
@@ -574,7 +584,8 @@ export class WemblyGame {
     this.wrestling = event
     this.blockedWait = 0
     this.wrestlingTime = 0
-    this.wrestlingBeat = ''
+    this.wrestlingMoveText = ''
+    this.wrestlingCamOn = true
     this.showLandmark()
     this.showWrestlingStage()
     this.renderWrestling()
@@ -631,6 +642,7 @@ export class WemblyGame {
     if (!this.wrestlingStage) return
     this.wrestlingStage.group.visible = true
     this.wrestlingStage.apply(this.wrestlingTime)
+    this.wrestlingCamBlend = 0
   }
 
   private hideWrestlingStage(): void {
@@ -654,17 +666,31 @@ export class WemblyGame {
     const stage = this.wrestlingStage
     const w = this.wrestling
     if (!stage || !w || w.ended) {
-      if (this.wrestlingBeat !== '') {
-        this.wrestlingBeat = ''
+      if (this.wrestlingMoveText !== '') {
+        this.wrestlingMoveText = ''
         this.wrestlingMoveEl.textContent = ''
       }
       return
     }
     const beat = beatAt(stage.version, this.wrestlingTime)
-    if (beat !== this.wrestlingBeat) {
-      this.wrestlingBeat = beat
-      this.wrestlingMoveEl.textContent = `${stage.version.name} — ${beat}`
+    const text = `${stage.version.name} — ${beat} · STAGE CAMERA ${this.wrestlingCamOn ? 'ON' : 'OFF'} (K)`
+    if (text !== this.wrestlingMoveText) {
+      this.wrestlingMoveText = text
+      this.wrestlingMoveEl.textContent = text
     }
+  }
+
+  /** K: turn the stage camera off/on while the Big Tree event runs. */
+  private toggleWrestlingCamera(): void {
+    if (!this.wrestling || this.wrestling.ended || !this.wrestlingStage) return
+    this.wrestlingCamOn = !this.wrestlingCamOn
+    this.wrestlingCamBlend = 0
+    this.updateWrestlingMove()
+    this.event(
+      this.wrestlingCamOn
+        ? 'Stage camera ON — K switches back to your own camera.'
+        : 'Stage camera OFF — your own camera is back. K turns the stage camera on.',
+    )
   }
 
   /** Banner + visible DQ state (nameplate chip, bench marks, club stow). */
@@ -676,7 +702,7 @@ export class WemblyGame {
     for (const [id, mark] of this.wrestlerDqMarks) mark.visible = w ? isDisqualified(w, id) : false
     if (!w) {
       this.wrestlingEl.classList.add('hidden')
-      this.wrestlingBeat = ''
+      this.wrestlingMoveText = ''
       this.wrestlingMoveEl.textContent = ''
       return
     }
@@ -717,6 +743,7 @@ export class WemblyGame {
       if (event.code === 'Period') this.rig.strafe(1, 0)
       if (event.code === 'KeyT' && !event.repeat) this.addTamper()
       if (event.code === 'KeyH' && !event.repeat) this.cycleHittingStyle()
+      if (event.code === 'KeyK' && !event.repeat) this.toggleWrestlingCamera()
       if (event.code === 'KeyV' && !event.repeat) this.toggleVectors()
       if (event.code === 'KeyZ') this.cycleWobble()
       if (event.code === 'KeyG') this.cycleGrass()
@@ -1217,7 +1244,29 @@ export class WemblyGame {
     this.updateHud()
   }
 
-  private updateCamera(): void {
+  /** Player camera normally; frames the wrestling stage while the event runs. */
+  private updateCamera(delta: number): void {
+    const w = this.wrestling
+    const stage = this.wrestlingStage
+    if (stage && w && !w.ended && this.wrestlingCamOn) {
+      const shot = cameraFor(WRESTLING_SPECTACLE_ID, this.wrestlingTime)
+      const base = stage.group.position
+      // The stage is turned half around, so local (x, z) maps to world (-x, -z).
+      this.camShotPos.set(base.x - shot.position[0], base.y + shot.position[1], base.z - shot.position[2])
+      this.camShotTarget.set(base.x - shot.target[0], base.y + shot.target[1], base.z - shot.target[2])
+      if (this.wrestlingCamBlend === 0) {
+        this.camFromPos.copy(this.camera.position)
+        this.camFromTarget.copy(this.rig.focus(this.ball.position))
+      }
+      this.wrestlingCamBlend = Math.min(1, this.wrestlingCamBlend + delta / 0.8)
+      const b = this.wrestlingCamBlend
+      const e = b * b * (3 - 2 * b)
+      this.camera.position.copy(this.camFromPos).lerp(this.camShotPos, e)
+      this.camLook.copy(this.camFromTarget).lerp(this.camShotTarget, e)
+      this.camera.lookAt(this.camLook)
+      return
+    }
+    this.wrestlingCamBlend = 0
     const target = this.ball.position
     this.camera.position.copy(this.rig.position(target))
     this.camera.lookAt(this.rig.focus(target))
@@ -1294,7 +1343,7 @@ export class WemblyGame {
     this.updateVectors()
     this.updateStriker(delta)
     this.updateMarker()
-    this.updateCamera()
+    this.updateCamera(delta)
     this.updateHud()
     this.renderer.render(this.scene, this.camera)
   }

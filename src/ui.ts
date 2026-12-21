@@ -57,6 +57,7 @@ export function setUi(): void {
         <p><kbd>SPACE</kbd> hold winds the mallet — release swings</p>
         <p><kbd>V</kbd> elevation vectors on/off</p>
         <p><kbd>H</kbd> cycle hitting style — pose + bounded physics</p>
+        <p><kbd>K</kbd> stage camera on/off during the Big Tree event</p>
         <button id="vectors-toggle">ELEVATION VECTORS: ON</button>
         <button id="style-cycle">HITTING STYLE: ONE-HAND — H TO CYCLE</button>
         <button id="open-editor">LEVEL EDITOR — design courses</button>
