@@ -1,0 +1,250 @@
+/**
+ * Multiplayer turn rules + Balls Touching smoke: boots the production bundle
+ * and verifies through the real UI + the read-only game snapshot:
+ *   1. a party of five: one colour-coded ball per roster player, active player
+ *      on START, the other four balls queued nearby, clubs stowed
+ *   2. a real shot settles and the turn passes to the next player
+ *   3. balls touch each other: a kicked ball knocks the other player's ball
+ *      (real physics loop, ball-ball contact reported in the event log)
+ *   4. Balls Touching rule: equal gates + contact holds the turn; the shot is
+ *      refused while choosing; Digit1 takes the extra shot (same player)
+ *   5. Newton's cradle, clean hit (injected roll): the other ball is blasted
+ *      and the turn passes to the next player
+ *   6. Newton's cradle, foot hit (injected roll): the mallet lands on the
+ *      shooter's own foot, the other ball stays put, the shooter sits out a
+ *      turn for urgent medicating and the next rotation really skips them
+ * Zero console/page/HTTP errors required throughout.
+ */
+import { mkdirSync } from 'node:fs'
+import { chromium } from 'playwright'
+
+const BASE = process.env.URL || 'http://127.0.0.1:4100'
+const SHOTS = 'shots-verify'
+mkdirSync(SHOTS, { recursive: true })
+const fails = []
+const check = (cond, msg) => {
+  if (!cond) fails.push(msg)
+  console.log(`${cond ? 'PASS' : 'FAIL'} — ${msg}`)
+}
+
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1600, height: 950 } })
+const errors = []
+page.on('console', m => {
+  if (m.type() === 'error') errors.push(`console: ${m.text()}`)
+})
+page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+page.on('response', r => {
+  if (r.status() >= 400) errors.push(`http ${r.status()} ${r.url()}`)
+})
+
+const snap = () => page.evaluate(() => window.__wembly.debugState())
+const status = async () => (await page.locator('#status').innerText()).trim()
+const pill = async () => status()
+const waitFor = async (pred, timeout = 20000) => {
+  const start = Date.now()
+  while (Date.now() - start < timeout) {
+    const s = await snap()
+    if (pred(s)) return s
+    await page.waitForTimeout(150)
+  }
+  return null
+}
+const IN_FLIGHT = new Set(['BALL IN PLAY', 'STRIKE', 'CHARGING'])
+const waitSettled = async (pred, timeout = 25000) => {
+  const start = Date.now()
+  let sawPlay = false
+  while (Date.now() - start < timeout) {
+    const p = await pill()
+    if (IN_FLIGHT.has(p)) sawPlay = true
+    const s = await snap()
+    if (sawPlay && !IN_FLIGHT.has(p) && pred(s)) return { state: s, sawPlay }
+    await page.waitForTimeout(150)
+  }
+  return { state: null, sawPlay }
+}
+const quickShot = async (holdMs = 260) => {
+  await page.keyboard.down('Space')
+  await page.waitForTimeout(holdMs)
+  await page.keyboard.up('Space')
+}
+const restart = async () => {
+  await page.keyboard.press('KeyR')
+  const s = await waitFor(x => x.turns === 0 && x.party.activePlayerId === 'generic' && x.winnerId === null)
+  return s
+}
+const ballOf = (s, id) => s.party.players.find(p => p.playerId === id)
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+
+await page.goto(BASE, { waitUntil: 'networkidle' })
+await page.waitForFunction(() => !!window.__wembly, null, { timeout: 15000 })
+await page.waitForTimeout(600)
+
+// --- 0. solo by default; P picks the party size -----------------------------
+let state = await snap()
+check(state.party.size === 1 && state.party.players.length === 1, `boot starts as a solo game (party size ${state.party.size})`)
+check(state.stowed.length === 4, 'solo game keeps the four other roster members on the bench')
+check((await page.locator('#party-cycle').innerText()).includes('PARTY: 1 PLAYER'), 'party button shows one player')
+for (let i = 0; i < 4; i += 1) {
+  await page.keyboard.press('KeyP')
+  await page.waitForTimeout(120)
+}
+state = await waitFor(x => x.party.size === 5)
+check(state !== null, 'P cycles the party up to five players')
+check(state !== null && state.party.players.length === 5, 'five players are in the party')
+check((await page.locator('#party-cycle').innerText()).includes('PARTY: 5 PLAYERS'), 'party button shows five players')
+check((await page.locator('#event').innerText()).includes('Party size: 5 players'), 'event line announces the party size')
+await page.waitForTimeout(200)
+
+// --- 1. party of five on the course ----------------------------------------
+state = await snap()
+const ids = state.party.players.map(p => p.playerId)
+check(JSON.stringify(ids) === JSON.stringify(['generic', 'rest-api', 'crazyjew666', 'ukko', 'garden-hippy']), `five roster balls on the course (got ${JSON.stringify(ids)})`)
+check(state.party.activePlayerId === 'generic' && state.activePlayerId === 'generic', 'Generic starts on the course')
+check(state.clubShown === true && state.stowed.length === 4 && state.stowed.every(s => s.clubShown === false), 'active club out, four bench clubs stowed')
+let minGap = Infinity
+for (let i = 0; i < state.party.players.length; i += 1) {
+  for (let j = i + 1; j < state.party.players.length; j += 1) {
+    minGap = Math.min(minGap, dist(state.party.players[i], state.party.players[j]))
+  }
+}
+check(minGap > 0.44, `starting balls do not overlap (closest pair ${minGap.toFixed(2)} m)`)
+check(state.party.players.every(p => Number.isFinite(p.x) && Number.isFinite(p.z)), 'every ball position is finite')
+check(state.touching.awaiting === false && state.touching.rule === 'BALLS TOUCHING', 'no touching prompt at boot')
+check((await status()) === 'AIMING', `status pill shows AIMING at boot (got ${await status()})`)
+await page.screenshot({ path: `${SHOTS}/touching-party.png` })
+
+// --- 2. real shot: the turn passes to the next player ----------------------
+await quickShot()
+const first = await waitSettled(s => s.turns === 1 && s.party.activePlayerId === 'rest-api')
+check(first.sawPlay === true && first.state !== null, 'first shot settles and the turn passes to REST-API')
+state = await snap()
+check(state.party.activePlayerId === 'rest-api', `active player is now REST-API (got ${state.party.activePlayerId})`)
+check((await page.locator('#player-name').innerText()).trim() === 'REST-API', 'nameplate follows the active player')
+check(state.clubShown === true && state.stowed.length === 4 && state.stowed.every(s => s.clubShown === false), 'new active club is out, the rest are stowed')
+check(state.stowed.some(s => s.playerId === 'generic' && s.clubShown === false), 'previous player returned to the bench with club stowed')
+check(state.touching.awaiting === false, 'turn advanced without a touching prompt')
+
+// --- 3. balls touch each other (real physics loop) --------------------------
+state = await restart()
+check(state !== null, 'restart returns the course to Generic')
+const setup = await page.evaluate(() => {
+  const s = window.__wembly.debugState()
+  const a = s.party.players.find(p => p.playerId === 'ukko')
+  const b = s.party.players.find(p => p.playerId === 'garden-hippy')
+  const dx = b.x - a.x
+  const dz = b.z - a.z
+  const d = Math.hypot(dx, dz) || 1
+  const ok = window.__wembly.debugParty.kick('ukko', (dx / d) * 3.4, (dz / d) * 3.4)
+  return { ok, target: { x: b.x, z: b.z } }
+})
+check(setup.ok === true, 'kick hook launched the Ukko ball through the physics loop')
+const touched = await waitFor(s => dist(ballOf(s, 'garden-hippy'), setup.target) > 0.25, 15000)
+check(touched !== null, `the struck ball rolls away (moved ${touched ? dist(ballOf(touched, 'garden-hippy'), setup.target).toFixed(2) : 0} m)`)
+const contactLog = await page.evaluate(() => [...window.__wembly.eventLog])
+check(contactLog.some(l => l.includes("ball touches") && l.includes('Ukko') && l.includes('Garden Hippy')), `event log reports the ball contact (log: ${JSON.stringify(contactLog.slice(-4))})`)
+await waitSettled(() => true, 20000)
+const afterContact = await snap()
+check(afterContact.party.players.every(p => Number.isFinite(p.x) && Number.isFinite(p.z)), 'ball positions stay finite after contact')
+
+// --- 4. Balls Touching rule + extra shot ------------------------------------
+state = await restart()
+check(state !== null, 'restart for the touch-rule checks')
+const armed = await page.evaluate(() => {
+  const ok = window.__wembly.debugTouching.arm('rest-api', 1)
+  return { ok, state: window.__wembly.debugState() }
+})
+check(armed.ok === true, 'active ball placed touching the REST-API ball with equal gates')
+check(armed.state.touching.awaiting === false, 'touching alone does not prompt before the shot settles')
+const found = await page.evaluate(() => window.__wembly.debugTouching.check())
+state = await snap()
+check(found === true && state.touching.awaiting === true, 'equal gates + contact raises the Balls Touching prompt')
+check(state.touching.partnerId === 'rest-api' && state.touching.gates === 1, `prompt names the partner and gates (got ${state.touching.partnerId}, ${state.touching.gates})`)
+check(JSON.stringify(state.touching.choices) === JSON.stringify(['Extra shot', 'Newton cradle']), 'prompt offers Extra shot and Newton cradle')
+check((await status()) === 'BALLS TOUCHING', `status pill shows the rule (got ${await status()})`)
+let eventLine = await page.locator('#event').innerText()
+check(
+  eventLine.includes('BALLS TOUCHING') && eventLine.includes('Extra shot') && eventLine.includes('Newton cradle') && eventLine.includes('[1]') && eventLine.includes('[2]'),
+  `event line explains the choice (got "${eventLine}")`,
+)
+await page.screenshot({ path: `${SHOTS}/touching-prompt.png` })
+
+await page.keyboard.down('Space')
+await page.waitForTimeout(250)
+const refusedPill = await status()
+await page.keyboard.up('Space')
+check(refusedPill === 'BALLS TOUCHING', `shot is refused while the choice is pending (status=${refusedPill})`)
+check((await snap()).touching.awaiting === true && (await snap()).turns === 0, 'refused shot changed nothing')
+
+await page.keyboard.press('Digit1')
+state = await waitFor(s => s.touching.awaiting === false)
+check(state !== null, 'Digit1 resolves the prompt')
+check(state.party.activePlayerId === 'generic', 'extra shot keeps the turn with Generic')
+check((await status()) === 'AIMING', `play returns to AIMING after the extra shot (got ${await status()})`)
+eventLine = await page.locator('#event').innerText()
+check(eventLine.includes('takes the extra shot'), `event line confirms the extra shot (got "${eventLine}")`)
+check(state.turns === 0, 'resolving the prompt does not count as a shot')
+
+// --- 5. Newton's cradle, clean hit: the other ball is blasted ---------------
+state = await snap()
+check(await page.evaluate(() => window.__wembly.debugTouching.check()) === true, 'prompt raised again while the balls still touch')
+const cleanTarget = ballOf(state, 'rest-api')
+const cleanShooter = ballOf(state, 'generic')
+const clean = await page.evaluate(() => window.__wembly.debugTouching.choose(1, { outcome: 0.01, medicine: 0.99 }))
+check(clean === true, 'Newton cradle chosen with an injected clean-hit roll')
+const cleanLog = await page.evaluate(() => [...window.__wembly.eventLog])
+check(cleanLog.some(l => l.includes("NEWTON'S CRADLE") && l.includes('clean hit')), `event log reports the clean cradle strike (log: ${JSON.stringify(cleanLog.slice(-3))})`)
+await page.screenshot({ path: `${SHOTS}/touching-clean.png` })
+const cleanSettled = await waitSettled(s => s.party.activePlayerId === 'rest-api', 25000)
+check(cleanSettled.sawPlay === true && cleanSettled.state !== null, 'blasted ball settles and the turn passes to REST-API')
+state = await snap()
+const blasted = ballOf(state, 'rest-api')
+const blastDistance = dist(blasted, cleanTarget)
+check(blastDistance > 0.5, `clean hit blasted the other ball down the field (moved ${blastDistance.toFixed(2)} m)`)
+check(dist(ballOf(state, 'generic'), cleanShooter) < 0.01, 'clean hit leaves the shooter ball where it was snapped')
+check(Number.isFinite(blasted.x) && Number.isFinite(blasted.z), 'positions finite after the blast')
+check(ballOf(state, 'generic').sitOut === 0, 'clean hit does not cost the shooter a turn')
+check(state.turns === 0, 'cradle strike does not count as a shot')
+await waitSettled(() => true, 5000)
+
+// --- 6. Newton's cradle, foot hit: pain + urgent medicating ------------------
+state = await restart()
+check(state !== null, 'restart for the foot-hit check')
+await page.evaluate(() => window.__wembly.debugTouching.arm('crazyjew666', 0))
+check(await page.evaluate(() => window.__wembly.debugTouching.check()) === true, 'prompt raised against CrazyJew666 at equal gates (0)')
+const otherBefore = ballOf(await snap(), 'crazyjew666')
+await page.evaluate(() => {
+  window.__wembly.eventLog.length = 0
+})
+const foot = await page.evaluate(() => window.__wembly.debugTouching.choose(1, { outcome: 0.9, medicine: 0.1 }))
+check(foot === true, 'Newton cradle chosen with an injected foot-hit + medicating roll')
+const footLog = await page.evaluate(() => [...window.__wembly.eventLog])
+check(footLog.some(l => l.includes('OUCH') && l.includes('own foot')), `event log reports the foot hit (log: ${JSON.stringify(footLog.slice(-3))})`)
+check(footLog.some(l => l.includes('misses the next turn for urgent medicating')), 'event log reports the urgent medicating sit-out')
+await page.screenshot({ path: `${SHOTS}/touching-foot.png` })
+const footSettled = await waitSettled(s => s.party.activePlayerId === 'rest-api', 20000)
+check(footSettled.sawPlay === true && footSettled.state !== null, 'dribbled own ball settles and the turn passes to REST-API')
+state = await snap()
+const otherAfter = ballOf(state, 'crazyjew666')
+check(dist(otherAfter, otherBefore) < 0.01, `foot hit left the other ball untouched (moved ${dist(otherAfter, otherBefore).toFixed(3)} m)`)
+check(ballOf(state, 'generic').sitOut === 1, 'foot hit puts the shooter on a one-turn medicating sit-out')
+check(state.party.players.every(p => Number.isFinite(p.x) && Number.isFinite(p.z)), 'positions finite after the foot hit')
+
+// The rotation really skips the medicating player: give the turn to the last
+// roster player, let that turn end, and Generic's turn is passed over.
+const handed = await page.evaluate(() => window.__wembly.debugParty.setActive('garden-hippy'))
+check(handed === true, 'turn handed to the last roster player to test the rotation wrap')
+const turnsBefore = (await snap()).turns
+await quickShot()
+const wrapped = await waitSettled(s => s.turns === turnsBefore + 1 && s.party.activePlayerId === 'rest-api', 20000)
+check(wrapped.sawPlay === true && wrapped.state !== null, 'rotation wraps past the medicating player to REST-API')
+state = await snap()
+const wrapLog = await page.evaluate(() => [...window.__wembly.eventLog])
+check(wrapLog.some(l => l.includes('Generic Croquet Player misses the turn for urgent medicating')), 'event log says Generic misses the turn for urgent medicating')
+check(ballOf(state, 'generic').sitOut === 0, 'the sit-out is spent when the turn is skipped')
+check(state.party.activePlayerId === 'rest-api', `Generic is skipped, REST-API is next (got ${state.party.activePlayerId})`)
+
+check(errors.length === 0, `zero console/page/HTTP errors${errors.length ? ` — ${errors.join(' | ')}` : ''}`)
+await browser.close()
+console.log(fails.length === 0 ? '\nALL CHECKS PASSED' : `\n${fails.length} CHECK(S) FAILED`)
+process.exit(fails.length === 0 ? 0 : 1)

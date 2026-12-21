@@ -59,14 +59,17 @@ export function setUi(): void {
         <p><kbd>H</kbd> cycle hitting style — pose + bounded physics</p>
         <p><kbd>K</kbd> stage camera on/off during the Big Tree event</p>
         <p><kbd>1 2 3</kbd> pick a wrestling finisher at round end</p>
+        <p><kbd>1</kbd> extra shot · <kbd>2</kbd> Newton cradle when balls touch</p>
+        <p><kbd>P</kbd> party size 1–5 players (starts a fresh round)</p>
         <button id="vectors-toggle">ELEVATION VECTORS: ON</button>
         <button id="style-cycle">HITTING STYLE: ONE-HAND — H TO CYCLE</button>
+        <button id="party-cycle">PARTY: 1 PLAYER — P TO CHANGE</button>
         <button id="open-editor">LEVEL EDITOR — design courses</button>
         <button id="back-editor" class="hidden">◄ BACK TO EDITOR</button>
         <button id="restart">RESET WEMBLY</button>
       </section>
     </main>
-    <footer class="legend"><span class="dot gold"></span> gates <span class="dot red"></span> ball <span class="dot blue"></span> sacred bicycle <span class="dot coral"></span> movable chair</footer>
+    <footer class="legend"><span class="dot gold"></span> gates <span class="dot red"></span> player balls <span class="dot blue"></span> sacred bicycle <span class="dot coral"></span> movable chair</footer>
     <div id="wrestling" class="wrestling hidden" role="status" aria-live="polite">
       <div class="wrestling-head">WRESTLING AT THE BIG TREE</div>
       <div id="wrestling-variant"></div>

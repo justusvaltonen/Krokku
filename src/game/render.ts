@@ -259,8 +259,15 @@ export function createCharacter(
   return group
 }
 
-export function createBall(scene: THREE.Scene, cx: number, cz: number, radius: number, course: WemblyCourse): THREE.Mesh {
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(radius, 18, 12), makeMaterial(0xd94d46, 0.4))
+export function createBall(
+  scene: THREE.Scene,
+  cx: number,
+  cz: number,
+  radius: number,
+  course: WemblyCourse,
+  color: number = 0xd94d46,
+): THREE.Mesh {
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(radius, 18, 12), makeMaterial(color, 0.4))
   ball.castShadow = true
   ball.position.set(cx, groundY(cx, cz, course) + radius, cz)
   scene.add(ball)

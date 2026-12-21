@@ -4,6 +4,23 @@ Session topic: **Croquette game collaboration with Manus**.
 Compiled 2026-10-13 after the daily build failed.
 
 ## Progress log (local rebuild — Freebuff)
+- ✅ **Multiplayer turn rules + Balls Touching** — party size 1–5 (default **1 = solo**;
+  `P` or the PARTY button cycles the size and starts a fresh round): one
+  colour-coded ball per party player, turn rotation after each shot (skips
+  finished, disqualified and medicating players), and every ball collides with
+  terrain, boundaries, obstacles and the other balls (equal-mass contact, near
+  full momentum transfer). `src/game/touching.ts` (pure, deterministic): equal
+  gates + contact holds the turn — **BALLS TOUCHING**, keys `1` extra shot or
+  `2` Newton cradle (foot on own ball, mallet driven straight down). A clean
+  hit blasts the other ball (a blasted ball that reaches the finish is a HOME
+  RUN); usually the mallet lands on the shooter's own foot — pain, wobble and
+  a chance (0.5, injected roll) to miss the next turn for urgent medicating.
+  Tests: [tests/touching.test.ts](tests/touching.test.ts) (25 tests) · typecheck 0 ·
+  **319/319 tests** · build 0 · browser smoke [verify-touching.mjs](verify-touching.mjs)
+  **64/64 PASS, 0 errors** (solo default, `P` to five players). Smokes pick their
+  party; no turn hand-off hack needed. `verify-auth.mjs` could not run in
+  this local pass: an existing Vite dev server (PID 20108, port 5173) holds the
+  project command lock; the other 9/10 smokes passed.
 - ✅ **Standard verification run + smoke docs** — `npm run verify` = typecheck → full
   tests → build → **all nine browser smokes** via [run-smokes.mjs](run-smokes.mjs)
   (per-file PASS/FAIL summary, runs everything even after a failure, exit 1 if any
@@ -371,9 +388,9 @@ username/password plus password recovery).
       the user finishes): one character has a unique ball that **doesn't bounce** —
       slippery, slides on grass, slightly easier to miss-hits. Later: every character can
       get upgraded / hand-crafted balls. Implementation lands after characters are done.
-- [ ] **Player turn-taking**: not implemented yet (game is single-shot against the course;
-      only a shot counter exists). Full hot-seat/rotating turns across the roster is a
-      feature to scope once characters land.
+- [x] **Player turn-taking**: implemented (hot-seat party of five, one ball per roster
+      player, rotation after each shot, medicating sit-out skips) together with the
+      Balls Touching / Newton cradle rule — see the progress log and `src/game/touching.ts`.
 - [ ] **Extensibility**: object types are now registry-driven (`src/game/objectTypes.ts` +
       `OBJECT_MESHES` in `render.ts`). Adding a future obstacle/collectible = one spec
       entry + one mesh factory; palette, inspector, gizmos, serialization and core-loop

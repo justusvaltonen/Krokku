@@ -50,8 +50,18 @@ import { FINISH_NORM, START_NORM, gatesInOrder, groundY, toWorld } from './world
 import type { WemblyCourse } from './world'
 import { OBJECT_SPECS } from './objectTypes'
 import { resolveObstacle } from './collide'
-import { ROSTER, clubIdentity, isClubShown } from './club'
+import { ROSTER, clubIdentity } from './club'
 import type { ClubIdentity } from './club'
+import {
+  TOUCHING,
+  TOUCHING_CHOICES,
+  cradleStrike,
+  nextTurn,
+  pickTouchingChoice,
+  resolveBallCollision,
+  snapPositionToTouch,
+  touchingPartner,
+} from './touching'
 import {
   WRESTLING,
   advanceRound,
@@ -117,6 +127,22 @@ type RuntimeObstacle = {
   clearance: number | null
 }
 
+/** One player's ball on the course (hot-seat party: one ball per roster player). */
+type RuntimeBall = {
+  playerId: string
+  mesh: THREE.Mesh
+  velocity: THREE.Vector3
+  /** True when this player is in the current party (party size 1..5). */
+  playing: boolean
+  /** Gates passed by this ball. */
+  cleared: number
+  finished: boolean
+  /** Turns this player still sits out for urgent medicating. */
+  sitOut: number
+  /** True while physics is moving this ball (shot, knock-on or cradle blast). */
+  moving: boolean
+}
+
 export class WemblyGame {
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera(52, 1, 0.1, 400)
@@ -124,13 +150,20 @@ export class WemblyGame {
   private readonly loop: GameLoop
   private readonly course: WemblyCourse
 
+  /** Ball of the player whose turn it is (alias of the active player's ball mesh). */
   private ball!: THREE.Mesh
+  /** Striker actor of the player whose turn it is (alias of their roster actor). */
   private character!: THREE.Group
   private mallet: THREE.Group | null = null
+  /** One actor per roster player; the active player's actor is the striker, others wait on the bench. */
+  private readonly actors = new Map<string, THREE.Group>()
+  /** One ball per roster player; every ball touches obstacles, gates and the other balls. */
+  private readonly balls: RuntimeBall[] = []
+  private activeIndex = 0
+  /** Party size 1..5: the first N roster players play. Default 1 = solo game. */
+  private partySize = 1
   /** Identity (colours + name) of the player whose club is out on the course. */
   private identity: ClubIdentity = clubIdentity()
-  /** Non-active roster members waiting behind the start, clubs stowed. */
-  private readonly rosterActors: THREE.Group[] = []
   private readonly aimLine: THREE.Line
   private readonly aimArrow: THREE.Mesh
   private readonly vectorGroup = new THREE.Group()
@@ -179,8 +212,8 @@ export class WemblyGame {
   private readonly stylePoseEl = $('style-pose')
   private readonly stylePreview = $('style-preview')
   private readonly styleBtn = $('style-cycle')
+  private readonly partyBtn = $('party-cycle')
 
-  private velocity = new THREE.Vector3()
   private angle = 0.35
   private handleHeight = 0.2
   private power = 0
@@ -193,7 +226,6 @@ export class WemblyGame {
   private pendingNote = ''
   private vectorsOn = true
   private turns = 0
-  private currentGate = 0
   private grass: GrassLevel = 'High'
   private wobbleMode: WobbleMode = 'Tipsy'
   private wobble = wobbleBase.Tipsy
@@ -206,6 +238,21 @@ export class WemblyGame {
   private camDragMode: 'orbit' | 'strafe' = 'orbit'
   private readonly lastPointer = new THREE.Vector2()
   private won = false
+  private winnerId: string | null = null
+  /** What is being resolved: a normal shot or a Newton's cradle action. */
+  private strokeKind: 'shot' | 'cradle' = 'shot'
+  /** Pending Balls Touching choice (set when a shot settles touching an equal-gates ball). */
+  private touchingChoice: { shooterId: string; partnerId: string; gates: number } | null = null
+
+  /** Gates passed by the active player's ball. */
+  private get currentGate(): number {
+    return this.balls[this.activeIndex]?.cleared ?? 0
+  }
+
+  /** Runtime ball of the player whose turn it is. */
+  private get activeBall(): RuntimeBall {
+    return this.balls[this.activeIndex]
+  }
 
   /** Observer hook for the account/sync layer — see src/account.ts. */
   private readonly gameEventListeners = new Set<(event: GameEvent) => void>()
@@ -376,43 +423,121 @@ export class WemblyGame {
     this.bigTree = this.obstacles.find(o => o.kind === 'big-tree') ?? null
     this.setupWrestlingStage()
 
-    // The active player carries the full, colour-coded club; every other
-    // roster member waits behind the start with their club stowed (B5).
+    // Hot-seat party: every roster player gets an actor on the bench and a
+    // ball on the course; the active player's actor steps out as the striker.
     this.identity = clubIdentity()
-    this.character = createCharacter(this.scene, this.start.x - 1.2, this.start.z + 0.4, course, this.identity)
-    this.mallet = (this.character.userData.mallet as THREE.Group) ?? null
-    this.applyStylePose()
-    this.wireNameplate()
+    this.createRosterActors()
+    this.setupPartyBalls()
+    this.resetBall()
+  }
+
+  /** One actor per roster player, waiting on the bench with club stowed (B5). */
+  private createRosterActors(): void {
     const bench = { x: this.start.x - 3.6, z: this.start.z + 2.4 }
-    for (const player of ROSTER) {
-      if (isClubShown(player.id, this.identity.playerId)) continue
-      const slot = this.rosterActors.length
+    for (const [slot, player] of ROSTER.entries()) {
       const px = bench.x - (slot % 2) * 1.4
       const pz = bench.z + Math.floor(slot / 2) * 1.7
-      const actor = createCharacter(this.scene, px, pz, course, clubIdentity(player.id))
+      const actor = createCharacter(this.scene, px, pz, this.course, clubIdentity(player.id))
       actor.userData.setClubVisible(false)
+      actor.userData.bench = { x: px, z: pz }
       // Face the course so the group reads as players waiting their turn.
       actor.rotation.y = Math.atan2(this.start.x - px, this.start.z - pz)
-      this.rosterActors.push(actor)
-    }
-    // DQ markers over the wrestlers' bench actors (B8): visible while the
-    // current round disqualifies them.
-    for (const actor of this.rosterActors) {
-      const id = actor.userData.playerId as string
-      if (!isWrestler(id)) continue
+      this.actors.set(player.id, actor)
+      // DQ markers over the wrestlers (B8): visible while the current round disqualifies them.
+      if (!isWrestler(player.id)) continue
       const mark = makeTextSprite('DQ', '#ff9a90')
       mark.scale.set(1.05, 0.3, 1)
       mark.position.y = 2.45
       mark.visible = false
       actor.add(mark)
-      this.wrestlerDqMarks.set(id, mark)
+      this.wrestlerDqMarks.set(player.id, mark)
     }
-    this.ball = createBall(this.scene, this.start.x, this.start.z, CONFIG.player.ballRadius, course)
-    this.resetBall()
-    // Place the striker beside the ball immediately so the opening frame reads right.
-    const stand0 = strikerPosition(this.ball.position.x, this.ball.position.z, this.angle, styleStance(this.style))
-    this.character.position.set(stand0.x, groundY(stand0.x, stand0.z, course), stand0.z)
-    this.character.rotation.y = this.angle
+  }
+
+  /** Starting spot for each player's ball: the active player on START, others just behind. */
+  private startSpot(index: number): { x: number; z: number } {
+    if (index === 0) return { x: this.start.x, z: this.start.z }
+    // Queue behind the opening aim line, clear of the start area and the tree.
+    const dir = { x: Math.sin(0.35), z: Math.cos(0.35) }
+    const right = { x: dir.z, z: -dir.x }
+    const row = Math.floor((index - 1) / 2)
+    const side = (index - 1) % 2 === 0 ? 1 : -1
+    const behind = 2.6 + row * 0.9
+    const lateral = side * (0.35 + row * 0.1)
+    return {
+      x: this.start.x - dir.x * behind + right.x * lateral,
+      z: this.start.z - dir.z * behind + right.z * lateral,
+    }
+  }
+
+  /** One colour-coded ball per roster player on the course. */
+  private setupPartyBalls(): void {
+    const radius = CONFIG.player.ballRadius
+    for (const [index, player] of ROSTER.entries()) {
+      const spot = this.startSpot(index)
+      const mesh = createBall(this.scene, spot.x, spot.z, radius, this.course, player.color)
+      const playing = index < this.partySize
+      mesh.visible = playing
+      this.balls.push({
+        playerId: player.id,
+        mesh,
+        velocity: new THREE.Vector3(),
+        playing,
+        cleared: 0,
+        finished: false,
+        sitOut: 0,
+        moving: false,
+      })
+    }
+  }
+
+  private playerName(playerId: string): string {
+    return ROSTER.find(p => p.id === playerId)?.name ?? playerId
+  }
+
+  /** Gate glow for the active player's progress. */
+  private syncGates(): void {
+    const cleared = this.currentGate
+    this.gates.forEach((gate, index) => {
+      gate.passed = index < cleared
+      gate.material.color.setHex(index < cleared ? 0x71e39a : 0xffc857)
+    })
+  }
+
+  /** Hand the course to the player at `index`: actor, club, nameplate, gates, striker. */
+  private applyActivePlayer(index: number, announce: boolean): void {
+    const previousId = this.identity.playerId
+    const ball = this.balls[index]
+    if (!ball) return
+    this.activeIndex = index
+    this.ball = ball.mesh
+    const actor = this.actors.get(ball.playerId)
+    if (!actor) return
+    if (previousId !== ball.playerId) {
+      const previousActor = this.actors.get(previousId)
+      if (previousActor && previousActor !== actor) {
+        previousActor.userData.setClubVisible(false)
+        const home = previousActor.userData.bench as { x: number; z: number } | undefined
+        if (home) {
+          previousActor.position.set(home.x, groundY(home.x, home.z, this.course), home.z)
+          previousActor.rotation.y = Math.atan2(this.start.x - home.x, this.start.z - home.z)
+        }
+      }
+    }
+    this.character = actor
+    this.mallet = (actor.userData.mallet as THREE.Group) ?? null
+    this.identity = clubIdentity(ball.playerId)
+    actor.userData.setClubVisible(true)
+    this.applyStylePose()
+    this.wireNameplate()
+    this.syncGates()
+    // Place the striker beside their ball immediately so the frame reads right.
+    const stand = strikerPosition(ball.mesh.position.x, ball.mesh.position.z, this.angle, styleStance(this.style))
+    actor.position.set(stand.x, groundY(stand.x, stand.z, this.course), stand.z)
+    actor.rotation.y = this.angle
+    this.renderWrestling()
+    this.updateHud()
+    if (announce) this.event(`${this.identity.playerName}'s turn.`)
   }
 
   /** Nameplate shows the active player's name + portrait in their club colour. */
@@ -453,6 +578,20 @@ export class WemblyGame {
     turns: number
     gates: { cleared: number; total: number }
     won: boolean
+    winnerId: string | null
+    party: {
+      size: number
+      activePlayerId: string
+      players: { playerId: string; name: string; x: number; z: number; cleared: number; finished: boolean; sitOut: number }[]
+    }
+    touching: {
+      rule: string
+      awaiting: boolean
+      partnerId: string | null
+      partnerName: string | null
+      gates: number
+      choices: string[]
+    }
   } {
     const club = this.character.userData.club as
       | { grip: THREE.Mesh; accent: THREE.Mesh; marker: THREE.Mesh }
@@ -473,6 +612,28 @@ export class WemblyGame {
       turns: this.turns,
       gates: { cleared: this.currentGate, total: this.gates.length },
       won: this.won,
+      winnerId: this.winnerId,
+      party: {
+        size: this.partySize,
+        activePlayerId: this.identity.playerId,
+        players: this.balls.filter(ball => ball.playing).map(ball => ({
+          playerId: ball.playerId,
+          name: this.playerName(ball.playerId),
+          x: ball.mesh.position.x,
+          z: ball.mesh.position.z,
+          cleared: ball.cleared,
+          finished: ball.finished,
+          sitOut: ball.sitOut,
+        })),
+      },
+      touching: {
+        rule: TOUCHING.ruleName,
+        awaiting: this.touchingChoice !== null,
+        partnerId: this.touchingChoice?.partnerId ?? null,
+        partnerName: this.touchingChoice ? this.playerName(this.touchingChoice.partnerId) : null,
+        gates: this.touchingChoice?.gates ?? 0,
+        choices: [...TOUCHING_CHOICES],
+      },
       clubColors: club
         ? {
             grip: (club.grip.material as THREE.MeshStandardMaterial).color.getHex(),
@@ -480,10 +641,13 @@ export class WemblyGame {
             marker: (club.marker.material as THREE.MeshStandardMaterial).color.getHex(),
           }
         : null,
-      stowed: this.rosterActors.map(actor => ({
-        playerId: actor.userData.playerId as string,
-        clubShown: ((actor.userData.mallet as THREE.Group) ?? { visible: false }).visible,
-      })),
+      stowed: ROSTER.filter(player => player.id !== this.identity.playerId)
+        .map(player => this.actors.get(player.id))
+        .filter((actor): actor is THREE.Group => Boolean(actor))
+        .map(actor => ({
+          playerId: actor.userData.playerId as string,
+          clubShown: ((actor.userData.mallet as THREE.Group) ?? { visible: false }).visible,
+        })),
       round: this.round,
       bigTree: this.bigTree
         ? { id: this.bigTree.id, x: this.bigTree.mesh.position.x, z: this.bigTree.mesh.position.z }
@@ -559,6 +723,68 @@ export class WemblyGame {
     },
   }
 
+  /** Test hooks for the hot-seat party and the Balls Touching rule. */
+  readonly debugParty = {
+    /** Pick the party size 1..5 through the real code path (resets the course). */
+    setSize: (size: number): number => {
+      if (this.shotInMotion || this.striking || this.touchingChoice) return this.partySize
+      this.setPartySize(size)
+      return this.partySize
+    },
+    /** Give the turn to a named party player (between shots only). */
+    setActive: (playerId: string): boolean => {
+      if (this.shotInMotion || this.striking || this.touchingChoice || this.won) return false
+      const index = this.balls.findIndex(ball => ball.playerId === playerId)
+      if (index < 0 || index >= this.partySize || this.balls[index].finished) return false
+      this.applyActivePlayer(index, false)
+      return true
+    },
+    /** Start one ball moving through the real physics loop (ball-contact tests). */
+    kick: (playerId: string, vx: number, vz: number): boolean => {
+      if (this.shotInMotion || this.striking || this.won || this.touchingChoice) return false
+      const ball = this.balls.find(b => b.playerId === playerId && b.playing)
+      if (!ball) return false
+      ball.velocity.set(vx, 0, vz)
+      ball.moving = true
+      this.shotInMotion = true
+      this.shotElapsed = 0
+      this.strokeKind = 'cradle'
+      return true
+    },
+  }
+
+  readonly debugTouching = {
+    /** Place the active ball touching a partner ball with equal gate progress. */
+    arm: (partnerId: string, gates = 0): boolean => {
+      if (this.shotInMotion || this.striking || this.won) return false
+      const other = this.balls.find(ball => ball.playerId === partnerId && ball.playing)
+      const shooter = this.activeBall
+      if (!other || other === shooter) return false
+      const radius = CONFIG.player.ballRadius
+      const cleared = Math.max(0, Math.min(this.gates.length, Math.floor(gates)))
+      shooter.cleared = cleared
+      other.cleared = cleared
+      shooter.finished = false
+      other.finished = false
+      const snapped = snapPositionToTouch(
+        { x: shooter.mesh.position.x, z: shooter.mesh.position.z },
+        { x: other.mesh.position.x, z: other.mesh.position.z },
+        radius,
+        { x: Math.sin(this.angle), z: Math.cos(this.angle) },
+      )
+      shooter.mesh.position.x = snapped.position.x
+      shooter.mesh.position.z = snapped.position.z
+      shooter.mesh.position.y = groundY(shooter.mesh.position.x, shooter.mesh.position.z, this.course) + radius
+      this.syncGates()
+      this.updateHud()
+      return true
+    },
+    /** Run the real settle-time touch check now. */
+    check: (): boolean => this.checkTouching(),
+    /** Choose with injected rolls (0 = key 1 extra shot, 1 = key 2 Newton cradle). */
+    choose: (index: number, rolls?: { outcome?: number; medicine?: number }): boolean => this.chooseTouching(index, rolls),
+  }
+
   // --- wrestling at the Big Tree (B8) ----------------------------------------
 
   /** Whether the current round refuses shots (active player DQ'd or field waits). */
@@ -578,27 +804,151 @@ export class WemblyGame {
     return ''
   }
 
-  /** Refuse a shot attempt while the round is blocked (true when refused). */
+  /** Refuse a shot attempt while a choice is pending or the round is blocked. */
   private refuseBlockedShot(): boolean {
+    if (this.touchingChoice) {
+      this.event(this.touchingPrompt())
+      return true
+    }
     if (!this.isPlayBlocked()) return false
     const reason = this.playBlockReason()
     if (reason) this.event(reason)
     return true
   }
 
-  /** After each settled shot: a new round begins — the event ticks, or may fire. */
+  /** After each settled stroke: the round ticks, then the touch rule or turn rotation. */
   private onShotSettled(): void {
     this.round += 1
     if (this.wrestling && !this.wrestling.ended) {
       this.wrestling = advanceRound(this.wrestling, this.round)
       this.afterWrestlingRound()
+    } else if (this.bigTree && this.strokeKind === 'shot') {
+      const near = nearBigTree(this.activeBall.mesh.position, this.bigTree.mesh.position)
+      if (wrestlingTriggers(near, Math.random())) {
+        const variant: WrestlingVariant = isWrestler(this.identity.playerId) ? 'players' : 'watering'
+        this.triggerWrestling(variant)
+      }
+    }
+    // Balls Touching: a real shot that stops touching an equal-gates ball holds
+    // the turn until the shooter picks an extra shot or the Newton's cradle.
+    if (this.strokeKind === 'shot' && !this.won && this.checkTouching()) return
+    this.endTurn()
+  }
+
+  /** True (and prompts) when the active ball may invoke the Balls Touching rule. */
+  private checkTouching(): boolean {
+    if (this.touchingChoice) return true
+    const shooter = this.activeBall
+    if (!shooter) return false
+    const partner = touchingPartner(
+      {
+        playerId: shooter.playerId,
+        position: { x: shooter.mesh.position.x, z: shooter.mesh.position.z },
+        cleared: shooter.cleared,
+        finished: shooter.finished,
+      },
+      this.balls.map(ball => ({
+        playerId: ball.playerId,
+        position: { x: ball.mesh.position.x, z: ball.mesh.position.z },
+        cleared: ball.cleared,
+        finished: ball.finished,
+      })),
+      CONFIG.player.ballRadius,
+    )
+    if (!partner) return false
+    this.touchingChoice = { shooterId: shooter.playerId, partnerId: partner.playerId, gates: shooter.cleared }
+    this.event(this.touchingPrompt())
+    this.updateHud()
+    return true
+  }
+
+  private touchingPrompt(): string {
+    const t = this.touchingChoice
+    if (!t) return ''
+    const gates = `${t.gates} gate${t.gates === 1 ? '' : 's'}`
+    return `${TOUCHING.ruleName} — ${this.playerName(t.shooterId)} and ${this.playerName(t.partnerId)} both passed ${gates}. [1] ${TOUCHING_CHOICES[0]} · [2] ${TOUCHING_CHOICES[1]}`
+  }
+
+  /**
+   * Resolve the Balls Touching pick. Extra shot keeps the turn; the Newton's
+   * cradle snaps own ball against the other, drives the mallet straight down
+   * and either blasts the other ball away or lands on the shooter's own foot.
+   */
+  private chooseTouching(index: number, rolls?: { outcome?: number; medicine?: number }): boolean {
+    const choice = this.touchingChoice
+    if (!choice) return false
+    const pick = pickTouchingChoice(index)
+    if (!pick) return false
+    const shooter = this.balls.find(ball => ball.playerId === choice.shooterId)
+    const other = this.balls.find(ball => ball.playerId === choice.partnerId)
+    if (!shooter || !other) return false
+    this.touchingChoice = null
+    if (pick === 'extra-shot') {
+      this.event(`${this.playerName(shooter.playerId)} takes the extra shot.`)
+      this.updateHud()
+      return true
+    }
+    const radius = CONFIG.player.ballRadius
+    const sp = shooter.mesh.position
+    const op = other.mesh.position
+    const fallback = { x: Math.sin(this.angle), z: Math.cos(this.angle) }
+    const snapped = snapPositionToTouch({ x: sp.x, z: sp.z }, { x: op.x, z: op.z }, radius, fallback)
+    sp.x = snapped.position.x
+    sp.z = snapped.position.z
+    sp.y = groundY(sp.x, sp.z, this.course) + radius
+    shooter.velocity.set(0, 0, 0)
+    other.velocity.set(0, 0, 0)
+    shooter.moving = false
+    other.moving = false
+    const outcome = cradleStrike({ x: sp.x, z: sp.z }, { x: op.x, z: op.z }, {
+      outcome: rolls?.outcome ?? Math.random(),
+      medicine: rolls?.medicine ?? Math.random(),
+    })
+    this.strokeKind = 'cradle'
+    this.shotInMotion = true
+    this.shotElapsed = 0
+    const shooterName = this.playerName(shooter.playerId)
+    const otherName = this.playerName(other.playerId)
+    if (outcome.kind === 'clean') {
+      other.velocity.set(outcome.otherVelocity.x, 0, outcome.otherVelocity.z)
+      other.moving = true
+      this.event(`NEWTON'S CRADLE — clean hit! ${shooterName} blasts ${otherName}'s ball down the field.`)
+    } else {
+      shooter.velocity.set(outcome.shooterVelocity.x, TOUCHING.footHopSpeedY, outcome.shooterVelocity.z)
+      shooter.moving = true
+      this.wobble = Math.min(1, this.wobble + TOUCHING.footPainWobble)
+      if (outcome.needsMedication) shooter.sitOut = 1
+      this.event(
+        `OUCH — ${shooterName}'s mallet lands on their own foot instead of the ball! ` +
+          (outcome.needsMedication
+            ? `${shooterName} misses the next turn for urgent medicating.`
+            : `${shooterName} walks it off.`),
+      )
+    }
+    this.updateHud()
+    return true
+  }
+
+  /** Pass the turn to the next player (skips finished, DQ and medicating players). */
+  private endTurn(): void {
+    this.strokeKind = 'shot'
+    const w = this.wrestling && !this.wrestling.ended ? this.wrestling : null
+    const result = nextTurn(
+      this.balls.slice(0, this.partySize).map(ball => ({ id: ball.playerId, finished: ball.finished, sitOut: ball.sitOut })),
+      this.activeIndex,
+      w ? w.disqualified : [],
+    )
+    for (const [i, slot] of result.slots.entries()) this.balls[i].sitOut = slot.sitOut
+    const notes = result.skipped
+      .filter(skip => skip.reason === 'medicating')
+      .map(skip => `${this.playerName(skip.id)} misses the turn for urgent medicating.`)
+    if (result.index === this.activeIndex) {
+      this.updateHud()
       return
     }
-    if (!this.bigTree) return
-    const near = nearBigTree(this.ball.position, this.bigTree.mesh.position)
-    if (!wrestlingTriggers(near, Math.random())) return
-    const variant: WrestlingVariant = isWrestler(this.identity.playerId) ? 'players' : 'watering'
-    this.triggerWrestling(variant)
+    this.applyActivePlayer(result.index, false)
+    const prefix = notes.length ? `${notes.join(' ')} ` : ''
+    this.event(`${prefix}${this.identity.playerName}'s turn.`)
   }
 
   /** Fire the event: both wrestlers DQ'd for this round; eligible others vote. */
@@ -817,9 +1167,14 @@ export class WemblyGame {
       if (event.code === 'Period') this.rig.strafe(1, 0)
       if (event.code === 'KeyT' && !event.repeat) this.addTamper()
       if (event.code === 'KeyH' && !event.repeat) this.cycleHittingStyle()
+      if (event.code === 'KeyP' && !event.repeat) this.cyclePartySize()
       if (event.code === 'KeyK' && !event.repeat) this.toggleWrestlingCamera()
       const pickKey = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)
-      if (pickKey && !event.repeat) this.pickWrestlingFinisher(Number(pickKey[1]) - 1)
+      if (pickKey && !event.repeat) {
+        const index = Number(pickKey[1]) - 1
+        if (this.wrestlingAwaitingPick) this.pickWrestlingFinisher(index)
+        else if (this.touchingChoice) this.chooseTouching(index)
+      }
       if (event.code === 'KeyV' && !event.repeat) this.toggleVectors()
       if (event.code === 'KeyZ') this.cycleWobble()
       if (event.code === 'KeyG') this.cycleGrass()
@@ -896,6 +1251,7 @@ export class WemblyGame {
     $('restart').addEventListener('click', () => this.restart())
     this.vectorsBtn.addEventListener('click', () => this.toggleVectors())
     this.styleBtn.addEventListener('click', () => this.cycleHittingStyle())
+    this.partyBtn.addEventListener('click', () => this.cyclePartySize())
   }
 
   /** Cycle hitting style (H / HUD button): pose preview, label, club pivot. */
@@ -920,6 +1276,24 @@ export class WemblyGame {
     this.styleHintEl.textContent = this.style.hint
     this.stylePoseEl.innerHTML = this.style.poseSvg
     this.styleBtn.textContent = `HITTING STYLE: ${this.style.label.toUpperCase()} — H TO CYCLE`
+  }
+
+  /** Party size 1..5: the first N roster players play; changing it resets the course. */
+  private setPartySize(size: number): void {
+    const next = Math.max(1, Math.min(ROSTER.length, Math.floor(Number.isFinite(size) ? size : 1)))
+    this.partySize = next
+    this.restart()
+    const names = ROSTER.slice(0, next).map(p => p.name).join(', ')
+    this.event(`Party size: ${next} player${next === 1 ? '' : 's'} — ${names}.`)
+  }
+
+  /** P / HUD button: cycle the party size 1 → 2 → 3 → 4 → 5 → 1. */
+  private cyclePartySize(): void {
+    if (this.shotInMotion || this.striking || this.touchingChoice || this.won) {
+      this.event('Finish the current shot before changing the party size.')
+      return
+    }
+    this.setPartySize((this.partySize % ROSTER.length) + 1)
   }
 
   private cycleWobble(): void {
@@ -1043,14 +1417,27 @@ export class WemblyGame {
     return result
   }
 
+  /** Reset every player's ball to its start spot and give the course to player 0. */
   private resetBall(): void {
-    this.ball.position.set(this.start.x, groundY(this.start.x, this.start.z, this.course) + CONFIG.player.ballRadius, this.start.z)
-    this.velocity.set(0, 0, 0)
+    const radius = CONFIG.player.ballRadius
+    for (const [index, ball] of this.balls.entries()) {
+      const spot = this.startSpot(index)
+      ball.playing = index < this.partySize
+      ball.mesh.visible = ball.playing
+      ball.mesh.position.set(spot.x, groundY(spot.x, spot.z, this.course) + radius, spot.z)
+      ball.velocity.set(0, 0, 0)
+      ball.cleared = 0
+      ball.finished = false
+      ball.sitOut = 0
+      ball.moving = false
+    }
     this.shotInMotion = false
     this.striking = false
     this.strikeTime = 0
     this.pendingVelocity = null
-    this.currentGate = 0
+    this.touchingChoice = null
+    this.winnerId = null
+    this.strokeKind = 'shot'
     this.turns = 0
     this.won = false
     this.gates.forEach(gate => {
@@ -1058,6 +1445,7 @@ export class WemblyGame {
       gate.material.color.setHex(0xffc857)
     })
     this.status.classList.remove('win')
+    this.applyActivePlayer(0, false)
     this.updateHud()
   }
 
@@ -1105,10 +1493,12 @@ export class WemblyGame {
       this.strikeTime += dt
       if (this.pendingVelocity && this.strikeTime >= this.strikeContactDelay) {
         // Contact: the mallet meets the ball — hand the computed impulse to physics.
-        this.velocity.copy(this.pendingVelocity)
+        this.activeBall.velocity.copy(this.pendingVelocity)
+        this.activeBall.moving = true
         this.pendingVelocity = null
         this.shotInMotion = true
         this.shotElapsed = 0
+        this.strokeKind = 'shot'
         this.event(this.pendingNote)
       }
       if (this.strikeTime >= this.strikeDuration) {
@@ -1119,73 +1509,137 @@ export class WemblyGame {
     this.updatePhysics(dt)
   }
 
+  /**
+   * One physics step for every moving ball. All balls respect the terrain,
+   * boundaries and obstacles, and balls knock each other (equal-mass contact).
+   * The stroke ends when every ball is at rest.
+   */
   private updatePhysics(dt: number): void {
-    const { course } = this
-    const radius = CONFIG.player.ballRadius
     if (!this.shotInMotion) return
     this.shotElapsed += dt
-    const onGround =
-      this.ball.position.y <= groundY(this.ball.position.x, this.ball.position.z, course) + radius + 0.04 &&
-      this.velocity.y <= 0.25
-    if (!onGround || this.velocity.y > 0.2) {
-      this.velocity.y -= CONFIG.player.gravity * -1 * dt
-      this.ball.position.addScaledVector(this.velocity, dt)
-      const surface = groundY(this.ball.position.x, this.ball.position.z, course) + radius
-      if (this.ball.position.y <= surface) {
-        this.ball.position.y = surface
-        this.velocity.y = Math.abs(this.velocity.y) > 0.75 ? -this.velocity.y * 0.34 : 0
-      }
-    } else {
-      const eps = 0.08
-      const dx =
-        (groundY(this.ball.position.x + eps, this.ball.position.z, course) - groundY(this.ball.position.x - eps, this.ball.position.z, course)) / (2 * eps)
-      const dz =
-        (groundY(this.ball.position.x, this.ball.position.z + eps, course) - groundY(this.ball.position.x, this.ball.position.z - eps, course)) / (2 * eps)
-      const g = Math.abs(CONFIG.player.gravity)
-      this.velocity.x -= dx * g * 0.48 * dt
-      this.velocity.z -= dz * g * 0.48 * dt
-      this.velocity.multiplyScalar(Math.max(0, 1 - grassFriction[this.grass] * dt * 2.2))
-      this.ball.position.addScaledVector(this.velocity, dt)
-      this.ball.position.y = groundY(this.ball.position.x, this.ball.position.z, course) + radius
+    for (const ball of this.balls) {
+      if (ball.playing && ball.moving) this.stepBall(ball, dt)
     }
-    this.ball.rotation.x += this.velocity.z * dt * 2.6
-    this.ball.rotation.z -= this.velocity.x * dt * 2.6
-    this.resolveBoundaries()
-    this.resolveObstacles()
-    this.resolveGateProgress()
-    const settled =
-      this.velocity.length() < CONFIG.shot.settleSpeed && Math.abs(this.velocity.y) < CONFIG.shot.settleSpeed
-    const timedOut = this.shotElapsed > CONFIG.shot.settleElapsed && this.velocity.length() < CONFIG.shot.settleFastSpeed
-    if (settled || timedOut) {
-      this.velocity.set(0, 0, 0)
-      this.shotInMotion = false
-      this.wobble = Math.max(wobbleBase[this.wobbleMode], this.wobble - 0.025)
+    this.resolveBallContacts()
+    let anyMoving = false
+    for (const ball of this.balls) {
+      if (!ball.playing || !ball.moving) continue
+      this.resolveGateProgress(ball)
+      if (this.won) return
+      const speed = ball.velocity.length()
+      const settled = speed < CONFIG.shot.settleSpeed && Math.abs(ball.velocity.y) < CONFIG.shot.settleSpeed
+      const timedOut = this.shotElapsed > CONFIG.shot.settleElapsed && speed < CONFIG.shot.settleFastSpeed
+      if (settled || timedOut) {
+        ball.velocity.set(0, 0, 0)
+        ball.moving = false
+      } else {
+        anyMoving = true
+      }
+    }
+    if (anyMoving) return
+    this.shotInMotion = false
+    this.wobble = Math.max(wobbleBase[this.wobbleMode], this.wobble - 0.025)
+    if (this.strokeKind === 'shot') {
       this.event(
         this.currentGate < this.gates.length ? 'Ball settled. Adjust the line for the next gate.' : 'Find the finishing stick for the direct hit.',
       )
-      this.onShotSettled()
-      this.emitGameEvent('settle')
+    }
+    this.emitGameEvent('settle')
+    this.onShotSettled()
+  }
+
+  /** Terrain, boundary and obstacle physics for one moving ball. */
+  private stepBall(ball: RuntimeBall, dt: number): void {
+    const { course } = this
+    const radius = CONFIG.player.ballRadius
+    const p = ball.mesh.position
+    const v = ball.velocity
+    const onGround = p.y <= groundY(p.x, p.z, course) + radius + 0.04 && v.y <= 0.25
+    if (!onGround || v.y > 0.2) {
+      v.y -= CONFIG.player.gravity * -1 * dt
+      p.addScaledVector(v, dt)
+      const surface = groundY(p.x, p.z, course) + radius
+      if (p.y <= surface) {
+        p.y = surface
+        v.y = Math.abs(v.y) > 0.75 ? -v.y * 0.34 : 0
+      }
+    } else {
+      const eps = 0.08
+      const dx = (groundY(p.x + eps, p.z, course) - groundY(p.x - eps, p.z, course)) / (2 * eps)
+      const dz = (groundY(p.x, p.z + eps, course) - groundY(p.x, p.z - eps, course)) / (2 * eps)
+      const g = Math.abs(CONFIG.player.gravity)
+      v.x -= dx * g * 0.48 * dt
+      v.z -= dz * g * 0.48 * dt
+      v.multiplyScalar(Math.max(0, 1 - grassFriction[this.grass] * dt * 2.2))
+      p.addScaledVector(v, dt)
+      p.y = groundY(p.x, p.z, course) + radius
+    }
+    ball.mesh.rotation.x += v.z * dt * 2.6
+    ball.mesh.rotation.z -= v.x * dt * 2.6
+    this.resolveBoundaries(ball)
+    this.resolveObstacles(ball)
+  }
+
+  /** Ball-vs-ball contact for every pair, at least one of them moving. */
+  private resolveBallContacts(): void {
+    const radius = CONFIG.player.ballRadius
+    for (let i = 0; i < this.balls.length; i += 1) {
+      for (let j = i + 1; j < this.balls.length; j += 1) {
+        const a = this.balls[i]
+        const b = this.balls[j]
+        if (!a.playing || !b.playing || (!a.moving && !b.moving)) continue
+        const ap = a.mesh.position
+        const bp = b.mesh.position
+        // A ball flying over another ball does not touch it.
+        if (Math.abs(ap.y - bp.y) > 2 * radius) continue
+        const closing = Math.hypot(a.velocity.x - b.velocity.x, a.velocity.z - b.velocity.z)
+        const hit = resolveBallCollision(
+          { position: { x: ap.x, z: ap.z }, velocity: { x: a.velocity.x, z: a.velocity.z } },
+          { position: { x: bp.x, z: bp.z }, velocity: { x: b.velocity.x, z: b.velocity.z } },
+          radius,
+        )
+        if (!hit.hit) continue
+        ap.x = hit.a.position.x
+        ap.z = hit.a.position.z
+        bp.x = hit.b.position.x
+        bp.z = hit.b.position.z
+        ap.y = groundY(ap.x, ap.z, this.course) + radius
+        bp.y = groundY(bp.x, bp.z, this.course) + radius
+        a.velocity.x = hit.a.velocity.x
+        a.velocity.z = hit.a.velocity.z
+        b.velocity.x = hit.b.velocity.x
+        b.velocity.z = hit.b.velocity.z
+        if (Math.hypot(hit.a.velocity.x, hit.a.velocity.z) > CONFIG.shot.settleSpeed) a.moving = true
+        if (Math.hypot(hit.b.velocity.x, hit.b.velocity.z) > CONFIG.shot.settleSpeed) b.moving = true
+        if (closing > 0.25) {
+          this.event(`${this.playerName(a.playerId)}'s ball touches ${this.playerName(b.playerId)}'s ball.`)
+        }
+      }
     }
   }
 
-  private resolveBoundaries(): void {
+  private resolveBoundaries(ball: RuntimeBall): void {
     const limitX = this.course.bounds.width / 2 - 0.3
     const limitZ = this.course.bounds.depth / 2 - 0.3
-    if (Math.abs(this.ball.position.x) > limitX) {
-      this.ball.position.x = THREE.MathUtils.clamp(this.ball.position.x, -limitX, limitX)
-      this.velocity.x *= -0.55
+    const p = ball.mesh.position
+    const v = ball.velocity
+    if (Math.abs(p.x) > limitX) {
+      p.x = THREE.MathUtils.clamp(p.x, -limitX, limitX)
+      v.x *= -0.55
     }
-    if (Math.abs(this.ball.position.z) > limitZ) {
-      this.ball.position.z = THREE.MathUtils.clamp(this.ball.position.z, -limitZ, limitZ)
-      this.velocity.z *= -0.55
+    if (Math.abs(p.z) > limitZ) {
+      p.z = THREE.MathUtils.clamp(p.z, -limitZ, limitZ)
+      v.z *= -0.55
     }
   }
 
-  private resolveObstacles(): void {
+  private resolveObstacles(ball: RuntimeBall): void {
     const radius = CONFIG.player.ballRadius
+    const p = ball.mesh.position
+    const v = ball.velocity
     for (const obstacle of this.obstacles) {
       const hit = resolveObstacle(
-        { position: { ...this.ball.position }, velocity: { ...this.velocity } },
+        { position: { x: p.x, y: p.y, z: p.z }, velocity: { x: v.x, y: v.y, z: v.z } },
         {
           position: { ...obstacle.mesh.position },
           radius: obstacle.radius,
@@ -1198,8 +1652,8 @@ export class WemblyGame {
         radius,
       )
       if (!hit.hit) continue
-      this.ball.position.set(hit.position.x, hit.position.y, hit.position.z)
-      this.velocity.set(hit.velocity.x, hit.velocity.y, hit.velocity.z)
+      p.set(hit.position.x, hit.position.y, hit.position.z)
+      v.set(hit.velocity.x, hit.velocity.y, hit.velocity.z)
       if (hit.obstacle.x !== obstacle.mesh.position.x || hit.obstacle.z !== obstacle.mesh.position.z) {
         obstacle.mesh.position.set(hit.obstacle.x, hit.obstacle.y, hit.obstacle.z)
         obstacle.mesh.position.y = groundY(hit.obstacle.x, hit.obstacle.z, this.course)
@@ -1210,24 +1664,50 @@ export class WemblyGame {
     }
   }
 
-  private resolveGateProgress(): void {
-    const gate = this.gates[this.currentGate]
-    if (gate && Math.hypot(this.ball.position.x - gate.center.x, this.ball.position.z - gate.center.z) < gate.width * 0.58) {
-      gate.passed = true
-      gate.material.color.setHex(0x71e39a)
-      this.currentGate += 1
-      this.wobble = Math.max(wobbleBase[this.wobbleMode], this.wobble - 0.06)
-      this.event(`${gate.label} CLEARED — bonus hit earned.`)
+  /** Gate + finish progress for a moving ball (each player keeps their own count). */
+  private resolveGateProgress(ball: RuntimeBall): void {
+    if (ball.finished) return
+    const p = ball.mesh.position
+    const gate = this.gates[ball.cleared]
+    if (gate && Math.hypot(p.x - gate.center.x, p.z - gate.center.z) < gate.width * 0.58) {
+      ball.cleared += 1
+      if (ball === this.activeBall) {
+        gate.passed = true
+        gate.material.color.setHex(0x71e39a)
+        this.wobble = Math.max(wobbleBase[this.wobbleMode], this.wobble - 0.06)
+        this.event(`${gate.label} CLEARED — bonus hit earned.`)
+      } else {
+        this.event(`${this.playerName(ball.playerId)}'s ball clears ${gate.label}.`)
+      }
+      this.updateHud()
     }
-    if (this.currentGate >= this.gates.length && this.ball.position.distanceTo(this.finish) < 1) {
-      this.won = true
-      this.shotInMotion = false
-      this.velocity.set(0, 0, 0)
-      this.event(`WEMBLY COMPLETE in ${this.turns} turns. Direct stick hit!`)
-      this.status.textContent = 'COURSE COMPLETE'
-      this.status.classList.add('win')
-      this.emitGameEvent('win')
+    if (ball.cleared >= this.gates.length && p.distanceTo(this.finish) < 1) this.finishBall(ball)
+  }
+
+  /** A ball reaches the finish stick: the match ends (a blasted ball scores a home run). */
+  private finishBall(ball: RuntimeBall): void {
+    if (this.won || ball.finished) return
+    const radius = CONFIG.player.ballRadius
+    ball.finished = true
+    this.won = true
+    this.winnerId = ball.playerId
+    for (const other of this.balls) {
+      other.moving = false
+      other.velocity.set(0, 0, 0)
+      other.mesh.position.y = groundY(other.mesh.position.x, other.mesh.position.z, this.course) + radius
     }
+    this.shotInMotion = false
+    this.touchingChoice = null
+    const name = this.playerName(ball.playerId)
+    const homeRun = ball.playerId !== this.activeBall.playerId
+    this.event(
+      homeRun
+        ? `HOME RUN! ${name}'s ball is blasted all the way to the finish stick and wins!`
+        : `WEMBLY COMPLETE in ${this.turns} turns. Direct stick hit!`,
+    )
+    this.status.textContent = 'COURSE COMPLETE'
+    this.status.classList.add('win')
+    this.emitGameEvent('win')
   }
 
   private updateAim(): void {
@@ -1240,7 +1720,7 @@ export class WemblyGame {
     this.aimArrow.position.copy(end)
     this.aimArrow.position.y = groundY(end.x, end.z, this.course) + 0.12
     this.aimArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction)
-    const aiming = !this.shotInMotion && !this.won && !this.striking
+    const aiming = !this.shotInMotion && !this.won && !this.striking && !this.touchingChoice
     this.aimLine.visible = aiming
     this.aimArrow.visible = aiming
   }
@@ -1277,7 +1757,7 @@ export class WemblyGame {
 
   /** Launch vector + ballistic preview arc, toggled with V / the HUD button. */
   private updateVectors(): void {
-    const aiming = !this.shotInMotion && !this.won && !this.striking
+    const aiming = !this.shotInMotion && !this.won && !this.striking && !this.touchingChoice
     this.vectorGroup.visible = this.vectorsOn && aiming
     if (!this.vectorGroup.visible) return
     const start = this.ball.position.clone()
@@ -1385,6 +1865,7 @@ export class WemblyGame {
 
   private updateHud(): void {
     this.turnsEl.textContent = String(this.turns)
+    this.partyBtn.textContent = `PARTY: ${this.partySize} PLAYER${this.partySize === 1 ? '' : 'S'} — P TO CHANGE`
     this.gateEl.textContent = this.currentGate < this.gates.length ? `${this.currentGate + 1} / ${this.gates.length}` : 'FINISH'
     this.grassEl.textContent = this.grass
     this.wobbleEl.textContent = `${this.wobbleMode} · ${Math.round(this.wobble * 100)}%`
@@ -1401,11 +1882,13 @@ export class WemblyGame {
           ? 'STRIKE'
           : this.charging
             ? 'CHARGING'
-            : this.isPlayBlocked()
-              ? this.wrestling?.waitPassed
-                ? 'FIELD WAITS'
-                : 'PLAYER DQ'
-              : 'AIMING'
+            : this.touchingChoice
+              ? TOUCHING.ruleName
+              : this.isPlayBlocked()
+                ? this.wrestling?.waitPassed
+                  ? 'FIELD WAITS'
+                  : 'PLAYER DQ'
+                : 'AIMING'
     }
   }
 

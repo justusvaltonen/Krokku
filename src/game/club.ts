@@ -6,11 +6,10 @@
  * nameplate; `render.ts` stamps the colours onto the club geometry; tests pin
  * roster completeness and colour derivation without a browser.
  *
- * The roster is the canonical character list from the accounts work. Turn
- * rotation is not implemented yet (single active player), but the
- * active-vs-stowed distinction already drives the scene: only the active
- * player's club is rendered, every other roster member waits with their club
- * stowed — ready for hot-seat turns when characters land.
+ * The roster is the canonical character list from the accounts work. The
+ * active-vs-stowed distinction drives the scene: only the active player's club
+ * is rendered, every other roster member waits with their club stowed. Hot-seat
+ * turn rotation lives in `game.ts` + `touching.ts` (one ball per roster player).
  */
 
 export type RosterPlayer = {
@@ -30,7 +29,7 @@ export const ROSTER: RosterPlayer[] = [
   { id: 'garden-hippy', name: 'Garden Hippy', color: 0xe0a54f },
 ]
 
-/** The player currently on the course (turn rotation lands with characters). */
+/** Default starting player (player 0 of the hot-seat turn rotation). */
 export const ACTIVE_PLAYER_ID = 'generic'
 
 export type ClubIdentity = {

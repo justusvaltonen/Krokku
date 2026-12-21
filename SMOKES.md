@@ -51,6 +51,7 @@ pnpm smokes
 | 7 | `verify-styles.mjs` | B10/B11 hitting styles: H-cycling through the canonical five, pose/label/hint, identity colours constant, real Whipping shot settles with the style line | runner's preview + temporary API |
 | 8 | `verify-trees.mjs` | B3/B4 trees: all four tree types placed through the real pointer path, editor screenshot, Test Play, draft restore | runner's preview + temporary API |
 | 9 | `verify-wrestling.mjs` | B8 wrestling at the Big Tree: forced trigger/no-trigger, DQ + vote tally, real shot advances the round, 3/3 wait vote blocks play, event end + reset | runner's preview + temporary API |
+| 10 | `verify-touching.mjs` | Multiplayer turn rules: solo default + P picks the 5-player party, turn rotation, ball-ball contact, Balls Touching prompt (extra shot vs Newton's cradle), clean blast, foot hit + urgent medicating sit-out | runner's preview + temporary API |
 
 ## Running one smoke manually
 
