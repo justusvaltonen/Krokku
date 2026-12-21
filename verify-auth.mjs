@@ -64,6 +64,8 @@ const api = spawn(
       ADMIN_PASSWORD: ADMIN_PASS,
       ADMIN_USERNAME: 'adminsmoke',
     },
+    // Own process group on POSIX so killTree can stop tsx's child server too.
+    detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
   },
 )
@@ -72,6 +74,7 @@ api.stderr.on('data', chunk => (apiLog += String(chunk)))
 
 const vite = spawn(process.execPath, [VITE, '--port', String(WEB_PORT), '--strictPort', '--host', '127.0.0.1'], {
   env: { ...process.env, WEMBLY_API: `http://127.0.0.1:${API_PORT}` },
+  detached: process.platform !== 'win32',
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 let viteLog = ''
@@ -83,6 +86,15 @@ const killTree = child => {
   if (process.platform === 'win32') {
     try {
       spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+      return
+    } catch {
+      /* fall back to child.kill */
+    }
+  } else {
+    // Detached children lead their own process group; kill the group so a tsx
+    // wrapper (and the server it spawned) goes down with it.
+    try {
+      process.kill(-child.pid, 'SIGKILL')
       return
     } catch {
       /* fall back to child.kill */
