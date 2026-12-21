@@ -10,7 +10,7 @@ import * as THREE from 'three'
 import { createWrestler } from '../wrestling-spectacle/puppet'
 import { createBunting, createCornerPost, createCrowd, updateCrowd } from '../wrestling-spectacle/props'
 import type { Crowd } from '../wrestling-spectacle/props'
-import { applySpectacle, getSpectacleVersion } from '../wrestling-spectacle/variants'
+import { FINISHER_MOVES, applySpectacle, getSpectacleVersion } from '../wrestling-spectacle/variants'
 import type { RigPair, SpectacleEffects, SpectacleVersion } from '../wrestling-spectacle/variants'
 
 /** Spectacle version used by the main game wrestling event. */
@@ -35,11 +35,9 @@ export type FinisherClip = { from: number; to: number }
  */
 export type WrestlingMove = { id: string; name: string; from: number; to: number }
 
-export const STAGE_MOVES: readonly WrestlingMove[] = [
-  { id: 'flying-elbow', name: 'Flying Elbow Drop', from: 5.2, to: 6.99 },
-  { id: 'stunner', name: 'Stunner', from: 7.0, to: 10.79 },
-  { id: 'spear', name: 'Spear', from: 10.8, to: 13.29 },
-]
+export const STAGE_MOVES: readonly WrestlingMove[] = FINISHER_MOVES.filter(
+  move => move.kind === 'finisher',
+).map(({ id, name, from, to }) => ({ id, name, from, to }))
 
 /** Time ranges of the moves (one clip per round end). */
 export const STAGE_FINISHER_CLIPS: readonly FinisherClip[] = STAGE_MOVES.map(({ from, to }) => ({

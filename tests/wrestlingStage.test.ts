@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { STAGE_FINISHER_CLIPS, STAGE_INTRO_END, STAGE_MOVES, WRESTLING_SPECTACLE_ID } from '../src/game/wrestlingStage'
 import { WRESTLING } from '../src/game/wrestling'
-import { SPECTACLE_VERSIONS, beatAt, crowdAwakeAt, CROWD_WAKE_AT, getSpectacleVersion } from '../src/wrestling-spectacle/variants'
+import { FINISHER_MOVES, SPECTACLE_VERSIONS, beatAt, crowdAwakeAt, CROWD_WAKE_AT, getSpectacleVersion } from '../src/wrestling-spectacle/variants'
 
 const version = getSpectacleVersion(WRESTLING_SPECTACLE_ID)
 
@@ -52,6 +52,24 @@ describe('round show — stage clips for the Big Tree event', () => {
       expect({ from: move.from, to: move.to }).toEqual(STAGE_FINISHER_CLIPS[index])
     }
     expect(STAGE_MOVES.map(move => move.name)).toEqual(['Flying Elbow Drop', 'Stunner', 'Spear'])
+  })
+
+  it('builds the version 05 beats and the round-show clips from the move table', () => {
+    expect(version.beats).toEqual(FINISHER_MOVES.flatMap(move => move.beats))
+    const finishers = FINISHER_MOVES.filter(move => move.kind === 'finisher')
+    expect(STAGE_FINISHER_CLIPS).toEqual(finishers.map(move => ({ from: move.from, to: move.to })))
+    expect(STAGE_MOVES.map(move => ({ id: move.id, name: move.name, from: move.from, to: move.to }))).toEqual(
+      finishers.map(move => ({ id: move.id, name: move.name, from: move.from, to: move.to })),
+    )
+    // Intro, finishers and outro cover the whole version in order with no gaps.
+    expect(FINISHER_MOVES[0].from).toBe(0)
+    expect(FINISHER_MOVES[FINISHER_MOVES.length - 1].to).toBe(version.duration)
+    let previousTo = -Infinity
+    for (const move of FINISHER_MOVES) {
+      expect(move.from).toBeGreaterThanOrEqual(previousTo)
+      expect(move.to).toBeGreaterThan(move.from)
+      previousTo = move.to
+    }
   })
 })
 

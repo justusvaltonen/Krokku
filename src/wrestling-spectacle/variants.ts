@@ -17,6 +17,94 @@ export type SpectacleVersion = {
   beats: SpectacleBeat[]
 }
 
+/** Row of the SmackDown Finishers (version 05) move table. */
+export type FinisherMove = {
+  id: string
+  name: string
+  /** `finisher` rows play at round ends; intro and outro never do. */
+  kind: 'intro' | 'finisher' | 'outro'
+  from: number
+  to: number
+  beats: SpectacleBeat[]
+  pose: (t: number, rigs: RigPair, effects: SpectacleEffects) => void
+}
+
+/**
+ * One table for the whole version 05 timeline: move list, clips and beats.
+ * To add a move: add a `finisher` row here and write its pose function. The
+ * version 05 beat list and the round-show clips (wrestlingStage.ts) are
+ * derived from this table.
+ */
+export const FINISHER_MOVES: FinisherMove[] = [
+  {
+    id: 'intro',
+    name: 'Entrance & Tie-Up',
+    kind: 'intro',
+    from: 0,
+    to: 5.2,
+    beats: [
+      { at: 0, label: 'ENTRANCE' },
+      { at: 2.0, label: 'COLLAR & ELBOW TIE-UP' },
+      { at: 3.0, label: 'UKKO SHOVES HIPPY BACK' },
+      { at: 3.6, label: 'HIPPY TO THE CORNER POST' },
+    ],
+    pose: poseFinisherIntro,
+  },
+  {
+    id: 'flying-elbow',
+    name: 'Flying Elbow Drop',
+    kind: 'finisher',
+    from: 5.2,
+    to: 6.99,
+    beats: [
+      { at: 5.2, label: 'TOP-ROPE TAUNT' },
+      { at: 5.7, label: 'UKKO FLOPS DOWN' },
+      { at: 6.3, label: 'FLYING ELBOW DROP!' },
+    ],
+    pose: poseFlyingElbow,
+  },
+  {
+    id: 'stunner',
+    name: 'Stunner',
+    kind: 'finisher',
+    from: 7.0,
+    to: 10.79,
+    beats: [
+      { at: 7.0, label: 'BOTH BACK UP' },
+      { at: 8.4, label: 'STUNNER KICK!' },
+      { at: 9.4, label: 'STUNNER SIT-DOWN!' },
+      { at: 9.9, label: 'UKKO FLEXES' },
+    ],
+    pose: poseStunner,
+  },
+  {
+    id: 'spear',
+    name: 'Spear',
+    kind: 'finisher',
+    from: 10.8,
+    to: 13.29,
+    beats: [
+      { at: 10.8, label: 'HIPPY BACKING OFF' },
+      { at: 11.5, label: 'SPEAR CHARGE!' },
+      { at: 12.0, label: 'SPEAR! BOTH DOWN' },
+    ],
+    pose: poseSpear,
+  },
+  {
+    id: 'outro',
+    name: 'Respect & Salute',
+    kind: 'outro',
+    from: 13.3,
+    to: 19,
+    beats: [
+      { at: 13.3, label: 'BACK ON THEIR FEET' },
+      { at: 14.3, label: 'RESPECT & SALUTE' },
+      { at: 15.5, label: 'WALK BACK TO THE CORNERS' },
+    ],
+    pose: poseFinisherOutro,
+  },
+]
+
 export const SPECTACLE_VERSIONS: SpectacleVersion[] = [
   {
     id: 'classic',
@@ -113,25 +201,7 @@ export const SPECTACLE_VERSIONS: SpectacleVersion[] = [
     description:
       'Classic WWE finishers, backyard style. Ukko shoves Hippy to the corner post, Hippy climbs the top turnbuckle and lands a flying elbow drop, Ukko answers with a Stunner-style kick and sit-down stunner, and Hippy charges in for a big spear.',
     duration: 19,
-    beats: [
-      { at: 0, label: 'ENTRANCE' },
-      { at: 2.0, label: 'COLLAR & ELBOW TIE-UP' },
-      { at: 3.0, label: 'UKKO SHOVES HIPPY BACK' },
-      { at: 3.6, label: 'HIPPY TO THE CORNER POST' },
-      { at: 5.2, label: 'TOP-ROPE TAUNT' },
-      { at: 5.7, label: 'UKKO FLOPS DOWN' },
-      { at: 6.3, label: 'FLYING ELBOW DROP!' },
-      { at: 7.0, label: 'BOTH BACK UP' },
-      { at: 8.4, label: 'STUNNER KICK!' },
-      { at: 9.4, label: 'STUNNER SIT-DOWN!' },
-      { at: 9.9, label: 'UKKO FLEXES' },
-      { at: 10.8, label: 'HIPPY BACKING OFF' },
-      { at: 11.5, label: 'SPEAR CHARGE!' },
-      { at: 12.0, label: 'SPEAR! BOTH DOWN' },
-      { at: 13.3, label: 'BACK ON THEIR FEET' },
-      { at: 14.3, label: 'RESPECT & SALUTE' },
-      { at: 15.5, label: 'WALK BACK TO THE CORNERS' },
-    ],
+    beats: FINISHER_MOVES.flatMap(move => move.beats),
   },
 ]
 
@@ -1330,19 +1400,19 @@ function applyForgotten(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
 
 // --- Version 05: SmackDown Finishers ---------------------------------------
 
-function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleEffects): void {
+function applyFinishers(t: number, rigs: RigPair, effects: SpectacleEffects): void {
+  let row = FINISHER_MOVES[0]
+  for (const move of FINISHER_MOVES) {
+    if (t >= move.from) row = move
+  }
+  row.pose(t, rigs, effects)
+}
+
+function poseFinisherIntro(t: number, { ukko, hippy }: RigPair, _effects: SpectacleEffects): void {
   resetRig(ukko)
   resetRig(hippy)
   const ukkoFace = Math.PI / 2
   const hippyFace = -Math.PI / 2
-  const ukkoOnBack = (x: number, y: number, rotX: number): void => {
-    place(ukko, { x, z: 0, y, rotY: ukkoFace, rotX })
-    ukko.armL.rotation.set(0, 0, -1.25)
-    ukko.armR.rotation.set(0, 0, 1.25)
-    ukko.legL.rotation.x = -0.18
-    ukko.legR.rotation.x = 0.22
-    ukko.head.rotation.x = -0.1
-  }
 
   if (t < 2.0) {
     const p = smooth(t / 2.0)
@@ -1385,7 +1455,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     hippy.armR.rotation.set(mix(-1.25, 0, push) - 0.6 * flail, 0, mix(0.34, 0.16, push))
     hippy.legL.rotation.x = Math.sin(t * 18) * 0.6 * flail
     hippy.legR.rotation.x = -Math.sin(t * 18) * 0.6 * flail
-  } else if (t < 5.2) {
+  } else {
     const climb = ease(t, 4.0, 5.1)
     const p = ease(t, 3.6, 5.1)
     place(hippy, { x: mix(2.5, 2.92, p), z: 0, y: 1.62 * climb, rotY: hippyFace })
@@ -1398,7 +1468,24 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     place(ukko, { x: -0.55, z: 0, rotY: ukkoFace })
     ukko.torso.rotation.x = 0.05
     ukko.head.rotation.x = -0.15 * climb
-  } else if (t < 5.7) {
+  }
+}
+
+function poseFlyingElbow(t: number, { ukko, hippy }: RigPair, effects: SpectacleEffects): void {
+  resetRig(ukko)
+  resetRig(hippy)
+  const ukkoFace = Math.PI / 2
+  const hippyFace = -Math.PI / 2
+  const ukkoOnBack = (x: number, y: number, rotX: number): void => {
+    place(ukko, { x, z: 0, y, rotY: ukkoFace, rotX })
+    ukko.armL.rotation.set(0, 0, -1.25)
+    ukko.armR.rotation.set(0, 0, 1.25)
+    ukko.legL.rotation.x = -0.18
+    ukko.legR.rotation.x = 0.22
+    ukko.head.rotation.x = -0.1
+  }
+
+  if (t < 5.7) {
     const age = t - 5.2
     place(hippy, { x: 2.92, z: 0, y: 1.62 + Math.sin(age * 9) * 0.02, rotY: hippyFace })
     hippy.torso.rotation.x = -0.08
@@ -1467,7 +1554,16 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     hippy.legL.rotation.x = 0.2
     hippy.legR.rotation.x = -0.25
     hippy.head.rotation.x = -0.1
-  } else if (t < 8.4) {
+  }
+}
+
+function poseStunner(t: number, { ukko, hippy }: RigPair, effects: SpectacleEffects): void {
+  resetRig(ukko)
+  resetRig(hippy)
+  const ukkoFace = Math.PI / 2
+  const hippyFace = -Math.PI / 2
+
+  if (t < 8.4) {
     const upH = ease(t, 7.0, 7.6)
     place(hippy, {
       x: mix(0.95, 0.4, upH),
@@ -1554,7 +1650,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     hippy.armR.rotation.set(-0.7 * (1 - e), 0, mix(0.3, 1.25, e))
     hippy.legL.rotation.x = Math.sin(Math.PI * q) * 0.6 + mix(0.15, -0.18, e)
     hippy.legR.rotation.x = -Math.sin(Math.PI * q) * 0.5 + mix(-0.15, 0.22, e)
-  } else if (t < 10.8) {
+  } else {
     dustBurst(effects, 9.85, t, [0.35, 0.12, 0], 1.0)
     const age = t - 9.9
     const rise = ease(t, 10.0, 10.55)
@@ -1580,7 +1676,16 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     hippy.legL.rotation.x = -0.18
     hippy.legR.rotation.x = 0.22
     hippy.head.rotation.x = -0.1
-  } else if (t < 11.5) {
+  }
+}
+
+function poseSpear(t: number, { ukko, hippy }: RigPair, effects: SpectacleEffects): void {
+  resetRig(ukko)
+  resetRig(hippy)
+  const ukkoFace = Math.PI / 2
+  const hippyFace = -Math.PI / 2
+
+  if (t < 11.5) {
     const up = ease(t, 10.8, 11.35)
     const back = ease(t, 11.05, 11.5)
     const stride = Math.sin(t * 14) * 0.5 * Math.sin(Math.PI * back)
@@ -1627,7 +1732,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     ukko.legL.rotation.x = 0.3 * brace
     ukko.legR.rotation.x = -0.3 * brace
     ukko.head.rotation.x = 0.15 * brace
-  } else if (t < 13.3) {
+  } else {
     dustBurst(effects, 12.0, t, [0.55, 0.12, 0], 1.1)
     shockwaveBurst(effects, 12.0, t, [0.55, 0.05, 0])
     const age = t - 12.0
@@ -1662,7 +1767,16 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     hippy.armR.rotation.set(mix(-0.8, 0, slam), 0, mix(-0.55, 1.25, slam))
     hippy.legL.rotation.x = mix(0, -0.18, slam)
     hippy.legR.rotation.x = mix(0, 0.22, slam)
-  } else if (t < 14.3) {
+  }
+}
+
+function poseFinisherOutro(t: number, { ukko, hippy }: RigPair, _effects: SpectacleEffects): void {
+  resetRig(ukko)
+  resetRig(hippy)
+  const ukkoFace = Math.PI / 2
+  const hippyFace = -Math.PI / 2
+
+  if (t < 14.3) {
     const upU = ease(t, 13.3, 14.1)
     place(ukko, {
       x: -0.75,
