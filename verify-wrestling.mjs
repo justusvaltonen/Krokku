@@ -9,8 +9,11 @@
  *      and the next round lifts the disqualification
  *   4. the players variant with a 3/3 wait vote blocks play (FIELD WAITS) and
  *      refuses the shot with the reason in the event line
- *   5. advancing rounds ends the event with the Big-Tree-unchanged outcome and
- *      hides the landmark; the next shot clears the banner
+ *   5. at round end the stage waits for the player pick: pressing Digit2 plays
+ *      the stunner (non-ending round)
+ *   6. advancing rounds ends the event with the Big-Tree-unchanged outcome and
+ *      hides the landmark; the final pick (Digit3, spear) sets the ending state
+ *      and the stage fades out; the next shot clears the banner
  * Zero console/page/HTTP errors required throughout.
  */
 import { readFileSync } from 'node:fs'
@@ -37,8 +40,10 @@ page.on('response', r => {
 })
 
 const snap = () => page.evaluate(() => window.__wembly.debugState())
+// Pass a real function (a string arrow is evaluated as an expression and
+// resolves at once). The predicate is source text, e.g. 's => s.wrestling'.
 const waitSnap = pred =>
-  page.waitForFunction(`() => { const s = window.__wembly.debugState(); return (${pred})(s) }`, null, { timeout: 15000 })
+  page.waitForFunction(new Function(`const s = window.__wembly.debugState(); return (${pred})(s)`), null, { timeout: 15000, polling: 100 })
 const banner = () => page.locator('#wrestling').evaluate(el => ({ hidden: el.classList.contains('hidden'), text: el.innerText }))
 
 // --- 0. seed the fixture as the session draft and enter Test Play -----------
@@ -109,6 +114,19 @@ check(state.wrestling?.ended === false && state.wrestling?.roundsRemaining === 2
 ui = await banner()
 check(ui.text.includes('lifted'), 'banner reports the lifted disqualifications')
 
+// --- 3b. round end waits for the player pick ------------------------------
+await waitSnap('s => s.spectacle?.awaitingPick === true')
+state = await snap()
+check(state.spectacle.ending === false && state.spectacle.move === null, 'round-end pick waits: no move yet, not ending')
+ui = await banner()
+check(ui.text.includes('Pick a finisher: 1 Flying Elbow Drop · 2 Stunner · 3 Spear'), `banner shows the pick prompt (got "${ui.text}")`)
+await page.keyboard.press('Digit2')
+await waitSnap('s => s.spectacle?.awaitingPick === false')
+state = await snap()
+check(state.spectacle.move === 'stunner' && state.spectacle.finisher === 2, `Digit2 picks the stunner (got ${state.spectacle.move})`)
+check(state.spectacle.ending === false, 'round-end pick does not end the show')
+check((await page.locator('#event').innerText()).includes('Stunner!'), 'event line names the picked move')
+
 // --- 4. players variant + 3/3 wait vote → FIELD WAITS, shot refused --------
 await page.keyboard.press('KeyR') // restart clears the event + landmark
 await waitSnap('s => s.wrestling === null && s.landmarkVisible === false')
@@ -144,6 +162,19 @@ check(state.landmarkVisible === false, 'landmark sprite hidden after the end')
 check(state.wrestling.blocksPlay === false, 'play unblocks when the event ends')
 ui = await banner()
 check(ui.hidden === false && ui.text.includes('Big Tree stands unchanged'), 'banner shows the outcome')
+
+// --- 5b. the win waits for the final pick, then the stage fades out --------
+await waitSnap('s => s.spectacle?.awaitingPick === true')
+check((await banner()).text.includes('Pick a finisher'), 'win waits for the final pick in the banner')
+await page.keyboard.press('Digit3')
+await waitSnap('s => s.spectacle?.awaitingPick === false')
+state = await snap()
+check(state.spectacle.move === 'spear' && state.spectacle.finisher === 3, `Digit3 picks the spear on the win (got ${state.spectacle.move})`)
+check(state.spectacle.ending === true && state.spectacle.visible === true, 'final pick sets the ending state')
+check((await page.locator('#event').innerText()).includes('Spear!'), 'event line names the final move')
+await waitSnap('s => s.spectacle?.visible === false')
+state = await snap()
+check(state.spectacle.ending === false, `ending state clears after the fade (got ${JSON.stringify(state.spectacle)})`)
 await page.screenshot({ path: `${SHOTS}/wrestling-end.png` })
 
 // --- 6. the next shot clears the finished banner ---------------------------
