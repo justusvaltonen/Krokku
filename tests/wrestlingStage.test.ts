@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { STAGE_FINISHER_CLIPS, STAGE_INTRO_END, STAGE_MOVES, WRESTLING_SPECTACLE_ID } from '../src/game/wrestlingStage'
 import { WRESTLING } from '../src/game/wrestling'
-import { SPECTACLE_VERSIONS, beatAt, getSpectacleVersion } from '../src/wrestling-spectacle/variants'
+import { SPECTACLE_VERSIONS, beatAt, crowdAwakeAt, CROWD_WAKE_AT, getSpectacleVersion } from '../src/wrestling-spectacle/variants'
 
 const version = getSpectacleVersion(WRESTLING_SPECTACLE_ID)
 
@@ -52,5 +52,18 @@ describe('round show — stage clips for the Big Tree event', () => {
       expect({ from: move.from, to: move.to }).toEqual(STAGE_FINISHER_CLIPS[index])
     }
     expect(STAGE_MOVES.map(move => move.name)).toEqual(['Flying Elbow Drop', 'Stunner', 'Spear'])
+  })
+})
+
+describe('standalone spectacle page — crowd wakes up on every version', () => {
+  it('wakes on a real beat before the end of each version', () => {
+    for (const version of SPECTACLE_VERSIONS) {
+      const wakeAt = CROWD_WAKE_AT[version.id]
+      expect(wakeAt).toBeGreaterThan(0)
+      expect(wakeAt).toBeLessThan(version.duration)
+      expect(version.beats.some(beat => beat.at === wakeAt)).toBe(true)
+      expect(crowdAwakeAt(version.id, wakeAt - 0.01)).toBe(false)
+      expect(crowdAwakeAt(version.id, wakeAt)).toBe(true)
+    }
   })
 })

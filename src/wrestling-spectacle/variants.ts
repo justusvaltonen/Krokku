@@ -135,6 +135,24 @@ export const SPECTACLE_VERSIONS: SpectacleVersion[] = [
   },
 ]
 
+/**
+ * Time in each version where the audience outside the ring wakes up: the first
+ * big impact beat. Before it the crowd just sways; from it onward it jumps
+ * and waves.
+ */
+export const CROWD_WAKE_AT: Record<SpectacleId, number> = {
+  classic: 4.2,
+  sprinkle: 5.0,
+  grudge: 4.2,
+  forgotten: 5.6,
+  finishers: 6.3,
+}
+
+/** True from the crowd wake-up beat onward for the version loop time t. */
+export function crowdAwakeAt(id: SpectacleId, t: number): boolean {
+  return t >= CROWD_WAKE_AT[id]
+}
+
 export function getSpectacleVersion(id: SpectacleId): SpectacleVersion {
   return SPECTACLE_VERSIONS.find(version => version.id === id) ?? SPECTACLE_VERSIONS[0]
 }

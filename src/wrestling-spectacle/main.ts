@@ -2,13 +2,14 @@ import './spectacle.css'
 import * as THREE from 'three'
 import { makeMaterial, makeTextSprite } from '../game/render'
 import { createWrestler, shadowed } from './puppet'
-import { createBunting, createCornerPost } from './props'
+import { createBunting, createCornerPost, createCrowd, updateCrowd } from './props'
 import {
   SPECTACLE_IDS,
   SPECTACLE_VERSIONS,
   applySpectacle,
   beatAt,
   cameraFor,
+  crowdAwakeAt,
   getSpectacleVersion,
 } from './variants'
 import type { RigPair, SpectacleEffects, SpectacleId, SpectacleVersion } from './variants'
@@ -317,6 +318,9 @@ scene.add(grudgeProps)
 const forgottenProps = createCornerPost()
 scene.add(forgottenProps)
 
+const crowd = createCrowd()
+scene.add(crowd.group)
+
 const ukko = createWrestler('ukko')
 const hippy = createWrestler('garden-hippy')
 scene.add(ukko.root)
@@ -562,6 +566,7 @@ const debugApi = {
     canVisible: hippy.can.visible,
     dustVisible: dust.filter(mesh => mesh.visible).length,
     dropletsVisible: droplets.filter(mesh => mesh.visible).length,
+    crowdAwake: crowdAwakeAt(currentId, currentTime),
   }),
 }
 ;(window as unknown as { __wrestlingSpectacle?: typeof debugApi }).__wrestlingSpectacle = debugApi
@@ -578,6 +583,7 @@ function renderFrame(now: number): void {
     updateUi()
   }
   applySpectacle(currentId, currentTime, rigs, effects)
+  updateCrowd(crowd, currentTime, crowdAwakeAt(currentId, currentTime))
   const shot = cameraFor(currentId, currentTime)
   camera.position.set(...shot.position)
   camera.lookAt(...shot.target)
