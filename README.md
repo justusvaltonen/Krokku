@@ -7,6 +7,14 @@ level editor and an optional local accounts server.
 
 `officialbranch` is the base branch. It holds the game at the repo root.
 
+Live build (static game only, no accounts server): https://justusvaltonen.github.io/Krokku/ —
+the editor is at https://justusvaltonen.github.io/Krokku/?mode=editor and the wrestling
+spectacle page is at https://justusvaltonen.github.io/Krokku/wrestling-spectacle.html.
+The `Deploy Pages` GitHub Actions workflow rebuilds and publishes `dist/` on every push
+to `officialbranch`. Local builds keep the root asset base; the workflow sets
+`WEMBLY_BASE=/Krokku/`. The sign-in and sync calls return 404 on the public site; the
+game runs offline without the accounts server.
+
 ## Start
 
 Use Node.js 22.12 or newer and pnpm 10 (`corepack enable` gives you the pinned

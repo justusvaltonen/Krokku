@@ -4,6 +4,17 @@ Session topic: **Croquette game collaboration with Manus**.
 Compiled 2026-10-13 after the daily build failed.
 
 ## Progress log (local rebuild — Freebuff)
+- ✅ **Public deploy on GitHub Pages (static game)** — repo made public; Pages enabled with
+  GitHub Actions as the source. New workflow `.github/workflows/pages.yml` builds `dist/`
+  with `WEMBLY_BASE=/Krokku/` and deploys on every push to `officialbranch` (plus manual
+  dispatch). `vite.config.ts` reads the asset base from `WEMBLY_BASE` (default `/`), so
+  local builds and smokes are unchanged. Live: https://justusvaltonen.github.io/Krokku/
+  (editor `?mode=editor`, wrestling `wrestling-spectacle.html`). Verified from the public
+  URL: index, wrestling page and editor return 200; the game boots with the HUD and the
+  closed CONTROLS card, and the toggle opens the key list. Only `/api/session` and
+  `/api/auth/google/enabled` return 404 (no accounts server on Pages) — the game degrades
+  offline as designed. Remaining runbook steps: accounts API host, real Google OAuth
+  keys, mail provider, and a local `manus-deploy-YYYY-MM-DD/` mirror of the live bundle.
 - ✅ **Multiplayer turn rules + Balls Touching** — party size 1–5 (default **1 = solo**;
   `P` or the PARTY button cycles the size and starts a fresh round): one
   colour-coded ball per party player, turn rotation after each shot (skips
