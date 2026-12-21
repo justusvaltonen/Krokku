@@ -38,3 +38,16 @@ jobs:
 
       - name: Audit dependencies
         run: pnpm audit
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser smokes
+        run: pnpm smokes
+        timeout-minutes: 15
