@@ -78,9 +78,18 @@ const killTree = child => {
     } catch {
       /* fall back to child.kill */
     }
+  } else {
+    // Detached children lead their own process group; kill the group so a tsx
+    // wrapper (and the server it spawned) goes down with it.
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+      return
+    } catch {
+      /* fall back to child.kill */
+    }
   }
   try {
-    child.kill('SIGTERM')
+    child.kill('SIGKILL')
   } catch {
     /* already gone */
   }
@@ -144,6 +153,8 @@ async function startApi() {
       MAIL_MODE: 'log',
       NODE_ENV: 'development',
     },
+    // Own process group on POSIX so stop() can kill tsx's child server too.
+    detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   api.stdout.on('data', chunk => (apiLog += String(chunk)))
@@ -175,7 +186,11 @@ if (OWNED_URL) {
   preview = spawn(
     process.execPath,
     ['node_modules/vite/bin/vite.js', 'preview', '--port', PORT, '--strictPort', '--host', '127.0.0.1'],
-    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WEMBLY_API: apiBase } },
+    {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, WEMBLY_API: apiBase },
+      detached: process.platform !== 'win32',
+    },
   )
   preview.stdout.on('data', chunk => (previewLog += String(chunk)))
   preview.stderr.on('data', chunk => (previewLog += String(chunk)))
