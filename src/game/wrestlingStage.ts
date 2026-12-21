@@ -4,10 +4,12 @@
  * Reuses the spectacle puppets, effects and move choreography, fixed to
  * version 05 (SmackDown Finishers). The stage sits in front of the Big Tree
  * with its back to the tree, so the default game camera sees the action.
+ * A small crowd stands just outside the ring; it wakes up on round 2.
  */
 import * as THREE from 'three'
 import { createWrestler } from '../wrestling-spectacle/puppet'
-import { createBunting, createCornerPost } from '../wrestling-spectacle/props'
+import { createBunting, createCornerPost, createCrowd, updateCrowd } from '../wrestling-spectacle/props'
+import type { Crowd } from '../wrestling-spectacle/props'
 import { applySpectacle, getSpectacleVersion } from '../wrestling-spectacle/variants'
 import type { RigPair, SpectacleEffects, SpectacleVersion } from '../wrestling-spectacle/variants'
 
@@ -26,22 +28,35 @@ export const STAGE_FADE_SECONDS = 0.8
 export type FinisherClip = { from: number; to: number }
 
 /**
- * Finisher clips of version 05, in order. One clip plays at each round end.
- * Times are cut just before the next beat so the hold frame keeps its label.
+ * Named finisher moves of the stage, in order. One move plays at each round
+ * end. To add a move later: add an entry here and give it its own time range
+ * in the version timeline (variants.ts). Times are cut just before the next
+ * beat so the hold frame keeps its label.
  */
-export const STAGE_FINISHER_CLIPS: readonly FinisherClip[] = [
-  { from: 5.2, to: 6.99 },
-  { from: 7.0, to: 10.79 },
-  { from: 10.8, to: 13.29 },
+export type WrestlingMove = { id: string; name: string; from: number; to: number }
+
+export const STAGE_MOVES: readonly WrestlingMove[] = [
+  { id: 'flying-elbow', name: 'Flying Elbow Drop', from: 5.2, to: 6.99 },
+  { id: 'stunner', name: 'Stunner', from: 7.0, to: 10.79 },
+  { id: 'spear', name: 'Spear', from: 10.8, to: 13.29 },
 ]
+
+/** Time ranges of the moves (one clip per round end). */
+export const STAGE_FINISHER_CLIPS: readonly FinisherClip[] = STAGE_MOVES.map(({ from, to }) => ({
+  from,
+  to,
+}))
 
 export type WrestlingStage = {
   group: THREE.Group
   rigs: RigPair
   effects: SpectacleEffects
+  crowd: Crowd
   version: SpectacleVersion
-  /** Pose both wrestlers and update the dust/shockwave effects at time t. */
+  /** Pose both wrestlers, the crowd and the effects at time t. */
   apply: (t: number) => void
+  /** Awake the crowd (from round 2 of the event) or calm it. */
+  setCrowd: (awake: boolean) => void
   /** Opacity of the whole stage: 1 = full, 0 = clear. */
   setAlpha: (alpha: number) => void
 }
@@ -62,6 +77,9 @@ export function createWrestlingStage(): WrestlingStage {
   group.add(ring)
   group.add(createBunting())
   group.add(createCornerPost())
+
+  const crowd = createCrowd()
+  group.add(crowd.group)
 
   const ukko = createWrestler('ukko')
   const hippy = createWrestler('garden-hippy')
@@ -130,6 +148,7 @@ export function createWrestlingStage(): WrestlingStage {
     }
   })
   let fade = 1
+  let crowdAwake = false
   const writeFade = (): void => {
     for (const entry of fadeEntries) {
       const mat = entry.material
@@ -146,10 +165,14 @@ export function createWrestlingStage(): WrestlingStage {
 
   const apply = (t: number): void => {
     applySpectacle(WRESTLING_SPECTACLE_ID, t, rigs, effects)
+    updateCrowd(crowd, t, crowdAwake)
     for (const entry of fadeEntries) {
       if (entry.dynamic) entry.base = entry.material.opacity
     }
     writeFade()
+  }
+  const setCrowd = (awake: boolean): void => {
+    crowdAwake = awake
   }
   const setAlpha = (alpha: number): void => {
     fade = Math.max(0, Math.min(1, alpha))
@@ -157,5 +180,5 @@ export function createWrestlingStage(): WrestlingStage {
   }
   apply(0)
 
-  return { group, rigs, effects, version, apply, setAlpha }
+  return { group, rigs, effects, crowd, version, apply, setCrowd, setAlpha }
 }

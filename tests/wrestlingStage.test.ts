@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STAGE_FINISHER_CLIPS, STAGE_INTRO_END, WRESTLING_SPECTACLE_ID } from '../src/game/wrestlingStage'
+import { STAGE_FINISHER_CLIPS, STAGE_INTRO_END, STAGE_MOVES, WRESTLING_SPECTACLE_ID } from '../src/game/wrestlingStage'
 import { WRESTLING } from '../src/game/wrestling'
 import { SPECTACLE_VERSIONS, beatAt, getSpectacleVersion } from '../src/wrestling-spectacle/variants'
 
@@ -41,5 +41,16 @@ describe('round show — stage clips for the Big Tree event', () => {
 
   it('the spectacle list still contains version 05', () => {
     expect(SPECTACLE_VERSIONS.some(v => v.id === WRESTLING_SPECTACLE_ID)).toBe(true)
+  })
+
+  it('names each move so more moves can be added to the catalog', () => {
+    expect(STAGE_MOVES).toHaveLength(STAGE_FINISHER_CLIPS.length)
+    expect(new Set(STAGE_MOVES.map(move => move.id)).size).toBe(STAGE_MOVES.length)
+    for (const [index, move] of STAGE_MOVES.entries()) {
+      expect(move.id).toMatch(/^[a-z0-9-]+$/)
+      expect(move.name.length).toBeGreaterThan(2)
+      expect({ from: move.from, to: move.to }).toEqual(STAGE_FINISHER_CLIPS[index])
+    }
+    expect(STAGE_MOVES.map(move => move.name)).toEqual(['Flying Elbow Drop', 'Stunner', 'Spear'])
   })
 })

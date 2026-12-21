@@ -9,6 +9,8 @@ import {
   WRESTLING,
   advanceRound,
   blocksPlay,
+  crowdAwake,
+  crowdLine,
   describeWrestling,
   eligibleOthersFromRoster,
   isDisqualified,
@@ -180,6 +182,25 @@ describe('roundSummary — round number and rounds left for the banner', () => {
     event = advanceRound(event)
     expect(event.ended).toBe(true)
     expect(roundSummary(event)).toBe('Round 4 · 0 round(s) left')
+  })
+})
+
+describe('crowd — quiet in round 1, awake and betting by round 2 at the latest', () => {
+  const base = { variant: 'players' as const, treeId: 'big-tree-wrestling' }
+
+  it('wakes up on the second round of the event and stays awake', () => {
+    let event = startWrestling({ ...base, round: 4, waitRolls: [] })
+    expect(crowdAwake(event)).toBe(false)
+    expect(crowdLine(event)).toBe('Crowd is watching quietly')
+    event = advanceRound(event, 5)
+    expect(crowdAwake(event)).toBe(true)
+    expect(crowdLine(event)).toMatch(/taking bets/)
+    event = advanceRound(event, 6)
+    expect(event.ended).toBe(false)
+    expect(crowdAwake(event)).toBe(true)
+    event = advanceRound(event, 7)
+    expect(event.ended).toBe(true)
+    expect(crowdAwake(event)).toBe(true)
   })
 })
 

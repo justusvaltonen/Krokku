@@ -1339,7 +1339,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     hippy.legR.rotation.x = step
   } else if (t < 3.0) {
     const p = ease(t, 2.0, 2.8)
-    const x = mix(1.5, 0.62, p)
+    const x = mix(1.5, 0.55, p)
     place(ukko, { x: -x, z: 0, y: Math.abs(Math.sin(t * 14)) * 0.05 * (1 - p), rotY: ukkoFace })
     place(hippy, { x, z: 0, y: Math.abs(Math.sin(t * 14 + 1)) * 0.05 * (1 - p), rotY: hippyFace })
     for (const rig of [ukko, hippy]) {
@@ -1347,20 +1347,21 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
       rig.legL.rotation.x = stride
       rig.legR.rotation.x = -stride
       rig.torso.rotation.x = 0.16 * p
-      rig.armL.rotation.set(-1.28 * p, 0, -0.16 - 0.18 * p)
-      rig.armR.rotation.set(-1.28 * p, 0, 0.16 + 0.18 * p)
+      // Arms reach further forward so the hands lock together in the tie-up.
+      rig.armL.rotation.set(-1.42 * p, 0, -0.16 - 0.18 * p)
+      rig.armR.rotation.set(-1.42 * p, 0, 0.16 + 0.18 * p)
       rig.head.rotation.x = 0.04 * p
     }
   } else if (t < 3.6) {
     const push = ease(t, 3.0, 3.5)
     const flail = Math.sin(Math.PI * push)
-    place(ukko, { x: -0.62, z: 0, rotY: ukkoFace })
+    place(ukko, { x: -0.55, z: 0, rotY: ukkoFace })
     ukko.torso.rotation.x = mix(0.22, 0.05, push)
-    ukko.armL.rotation.set(mix(-1.25, 0, push), 0, -mix(0.34, 0.16, push))
-    ukko.armR.rotation.set(mix(-1.25, 0, push), 0, mix(0.34, 0.16, push))
+    ukko.armL.rotation.set(mix(-1.42, 0, push), 0, -mix(0.34, 0.16, push))
+    ukko.armR.rotation.set(mix(-1.42, 0, push), 0, mix(0.34, 0.16, push))
     ukko.legL.rotation.x = -0.2 * (1 - push)
     ukko.legR.rotation.x = 0.2 * (1 - push)
-    place(hippy, { x: mix(0.62, 2.5, push), z: 0, y: Math.abs(Math.sin(push * Math.PI * 2)) * 0.05, rotY: hippyFace })
+    place(hippy, { x: mix(0.55, 2.5, push), z: 0, y: Math.abs(Math.sin(push * Math.PI * 2)) * 0.05, rotY: hippyFace })
     hippy.torso.rotation.x = mix(0.22, 0, push) - 0.15 * flail
     hippy.armL.rotation.set(mix(-1.25, 0, push) - 0.6 * flail, 0, -mix(0.34, 0.16, push))
     hippy.armR.rotation.set(mix(-1.25, 0, push) - 0.6 * flail, 0, mix(0.34, 0.16, push))
@@ -1376,7 +1377,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     hippy.armR.rotation.set(-1.9 * climb * (1 - 0.4 * p), 0, 0.25)
     hippy.torso.rotation.x = 0.15 * climb
     hippy.head.rotation.x = -0.15 * climb
-    place(ukko, { x: -0.62, z: 0, rotY: ukkoFace })
+    place(ukko, { x: -0.55, z: 0, rotY: ukkoFace })
     ukko.torso.rotation.x = 0.05
     ukko.head.rotation.x = -0.15 * climb
   } else if (t < 5.7) {
@@ -1389,7 +1390,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     hippy.legL.rotation.x = -0.15
     hippy.legR.rotation.x = 0.15
     const stag = ease(t, 5.2, 5.7)
-    place(ukko, { x: mix(-0.62, 0.55, stag), z: 0, y: Math.abs(Math.sin(stag * Math.PI * 2)) * 0.06, rotY: ukkoFace })
+    place(ukko, { x: mix(-0.55, 0.55, stag), z: 0, y: Math.abs(Math.sin(stag * Math.PI * 2)) * 0.06, rotY: ukkoFace })
     ukko.torso.rotation.x = mix(0.05, -0.25, stag)
     ukko.armL.rotation.set(-0.4 * stag, 0, -mix(0.16, 1.2, stag))
     ukko.armR.rotation.set(-0.4 * stag, 0, mix(0.16, 1.2, stag))
@@ -1398,10 +1399,11 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     ukko.head.rotation.x = mix(-0.15, 0.15, stag)
   } else if (t < 6.3) {
     const q = between(t, 5.7, 6.25)
+    // The elbow drop lands on Ukko's chest, not beside him.
     place(hippy, {
-      x: mix(2.92, 0.4, q),
+      x: mix(2.92, 0.95, q),
       z: 0,
-      y: mix(1.62, 0.28, q) + Math.sin(Math.PI * q) * 1.2,
+      y: mix(1.62, 0.44, q) + Math.sin(Math.PI * q) * 1.2,
       rotY: hippyFace,
       rotX: q * (Math.PI / 2),
     })
@@ -1433,10 +1435,12 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     ukko.armR.rotation.set(-0.5 * hit, 0, 1.25)
     ukko.legL.rotation.x = -0.18 - 0.6 * hit
     ukko.legR.rotation.x = 0.22 + 0.5 * hit
+    // Hippy bounces off Ukko and rolls to the side, so both bodies stay apart.
+    const roll = ease(t, 6.3, 6.65)
     place(hippy, {
-      x: 0.4,
-      z: 0,
-      y: 0.28 + Math.abs(Math.sin(age * 8)) * 0.05 * hit,
+      x: 0.95,
+      z: mix(0, 0.85, roll),
+      y: mix(0.44, 0.14, roll) + Math.abs(Math.sin(age * 8)) * 0.04 * hit,
       rotY: hippyFace,
       rotX: Math.PI / 2 + Math.sin(age * 9) * 0.05,
     })
@@ -1448,9 +1452,9 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
   } else if (t < 8.4) {
     const upH = ease(t, 7.0, 7.6)
     place(hippy, {
-      x: mix(0.4, 0.45, upH),
-      z: 0,
-      y: mix(0.28, 0, upH),
+      x: mix(0.95, 0.4, upH),
+      z: mix(0.85, 0, upH),
+      y: mix(0.14, 0, upH),
       rotY: hippyFace,
       rotX: (Math.PI / 2) * (1 - upH),
     })
@@ -1479,14 +1483,14 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
   } else if (t < 9.0) {
     const kick = Math.sin(Math.PI * between(t, 8.45, 8.95))
     const hunch = ease(t, 8.65, 8.95)
-    place(ukko, { x: -0.25, z: 0, rotY: ukkoFace })
+    place(ukko, { x: -0.2, z: 0, rotY: ukkoFace })
     ukko.torso.rotation.x = -0.15 * kick
     ukko.armL.rotation.set(-0.3 * kick, 0, -mix(0.16, 0.5, kick))
     ukko.armR.rotation.set(-0.3 * kick, 0, mix(0.16, 0.5, kick))
     ukko.legR.rotation.x = -1.5 * kick
     ukko.legL.rotation.x = 0.1 * kick
     ukko.head.rotation.x = -0.05 * kick
-    place(hippy, { x: 0.45, z: 0, y: 0.02 * hunch, rotY: hippyFace })
+    place(hippy, { x: 0.4, z: 0, y: 0.02 * hunch, rotY: hippyFace })
     hippy.torso.rotation.x = 0.9 * hunch
     hippy.head.rotation.x = 0.45 * hunch
     hippy.armL.rotation.set(mix(-0.4, -0.7, hunch), 0, -mix(0.16, 0.3, hunch))
@@ -1495,14 +1499,14 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     hippy.legR.rotation.x = -0.15 * hunch
   } else if (t < 9.4) {
     const hook = ease(t, 9.0, 9.3)
-    place(ukko, { x: -0.25, z: 0, rotY: ukkoFace })
+    place(ukko, { x: -0.2, z: 0, rotY: ukkoFace })
     ukko.torso.rotation.x = 0.1 * hook
     ukko.armL.rotation.set(-1.5 * hook, 0, -mix(0.16, 0.45, hook))
     ukko.armR.rotation.set(-1.5 * hook, 0, mix(0.16, 0.45, hook))
     ukko.legR.rotation.x = -0.35 * hook
     ukko.legL.rotation.x = 0.15 * hook
     ukko.head.rotation.x = 0.05 * hook
-    place(hippy, { x: 0.45, z: 0, y: 0.02, rotY: hippyFace })
+    place(hippy, { x: 0.4, z: 0, y: 0.02, rotY: hippyFace })
     hippy.torso.rotation.x = 0.9
     hippy.head.rotation.x = 0.45
     hippy.armL.rotation.set(-0.7, 0, -0.3)
@@ -1512,7 +1516,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
   } else if (t < 9.9) {
     const q = between(t, 9.4, 9.85)
     const e = smooth(q)
-    place(ukko, { x: mix(-0.25, -0.1, e), z: 0, y: -0.55 * e, rotY: ukkoFace })
+    place(ukko, { x: mix(-0.2, -0.1, e), z: 0, y: -0.55 * e, rotY: ukkoFace })
     ukko.torso.rotation.x = mix(0.1, -0.15, e)
     ukko.armL.rotation.set(-1.5, 0, -0.45)
     ukko.armR.rotation.set(-1.5, 0, 0.45)
@@ -1520,7 +1524,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     ukko.legR.rotation.x = mix(-0.35, -1.35, e)
     ukko.head.rotation.x = mix(0.05, -0.05, e)
     place(hippy, {
-      x: mix(0.45, 0.95, e),
+      x: mix(0.4, 0.95, e),
       z: 0,
       y: 0.02 * (1 - e) + 0.14 * e + Math.sin(Math.PI * q) * 0.45,
       rotY: hippyFace,
@@ -1539,7 +1543,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     const step = ease(t, 10.25, 10.75)
     const stride = Math.sin(t * 13) * 0.3 * Math.sin(Math.PI * step)
     const cheer = ease(t, 10.1, 10.5)
-    place(ukko, { x: mix(-0.1, -0.9, step), z: 0, y: -0.55 * (1 - rise), rotY: ukkoFace })
+    place(ukko, { x: mix(-0.1, -1.3, step), z: 0, y: -0.55 * (1 - rise), rotY: ukkoFace })
     ukko.torso.rotation.x = mix(-0.15, 0.05, rise)
     ukko.armL.rotation.set(-1.5 * (1 - cheer), 0, -mix(0.45, 2.42, cheer))
     ukko.armR.rotation.set(-1.5 * (1 - cheer), 0, mix(0.45, 2.42, cheer))
@@ -1578,7 +1582,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
 
     const fwd = ease(t, 11.1, 11.5)
     const strideU = Math.sin(t * 14) * 0.4 * Math.sin(Math.PI * fwd)
-    place(ukko, { x: mix(-0.9, 0.4, fwd), z: 0, rotY: ukkoFace })
+    place(ukko, { x: mix(-1.3, 0.4, fwd), z: 0, rotY: ukkoFace })
     ukko.torso.rotation.x = mix(0.05, 0.1, fwd)
     const armZ = mix(2.42, 0.3, fwd)
     ukko.armL.rotation.set(-0.4 * fwd, 0, -armZ)
@@ -1590,7 +1594,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     const q = between(t, 11.5, 11.98)
     const e = q * q
     const run = Math.sin(t * 18) * 0.85 * (1 - e)
-    place(hippy, { x: mix(2.7, 1.2, e), z: 0, y: Math.abs(Math.sin(t * 18)) * 0.06 * (1 - e), rotY: hippyFace })
+    place(hippy, { x: mix(2.7, 1.0, e), z: 0, y: Math.abs(Math.sin(t * 18)) * 0.06 * (1 - e), rotY: hippyFace })
     hippy.torso.rotation.x = 0.55
     hippy.head.rotation.x = 0.25
     hippy.armL.rotation.set(-0.8, 0, 0.55)
@@ -1606,14 +1610,14 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     ukko.legR.rotation.x = -0.3 * brace
     ukko.head.rotation.x = 0.15 * brace
   } else if (t < 13.3) {
-    dustBurst(effects, 12.0, t, [-0.2, 0.12, 0], 1.1)
-    shockwaveBurst(effects, 12.0, t, [-0.2, 0.05, 0])
+    dustBurst(effects, 12.0, t, [0.55, 0.12, 0], 1.1)
+    shockwaveBurst(effects, 12.0, t, [0.55, 0.05, 0])
     const age = t - 12.0
     const slam = ease(t, 12.0, 12.25)
     const settle = Math.max(0, 1 - age * 1.8)
     const kick = Math.sin(Math.PI * between(t, 12.0, 12.4))
     place(ukko, {
-      x: mix(0.4, -0.5, slam),
+      x: mix(0.4, -0.75, slam),
       z: 0,
       y: mix(-0.08, 0.14, slam) + Math.abs(Math.sin(age * 7)) * 0.03 * settle,
       rotY: ukkoFace,
@@ -1625,12 +1629,14 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     ukko.legL.rotation.x = mix(0.3, -0.18, slam) - 0.4 * kick
     ukko.legR.rotation.x = mix(-0.3, 0.22, slam) + 0.35 * kick
     ukko.head.rotation.x = mix(0.15, -0.1, slam)
+    // Both lie on their backs with the heads pointing away from each other,
+    // so the two bodies stay apart.
     place(hippy, {
-      x: mix(1.2, -0.1, slam),
+      x: mix(1.0, 0.15, slam),
       z: 0,
       y: mix(0, 0.14, slam) + Math.abs(Math.sin(age * 6)) * 0.03 * settle,
       rotY: hippyFace,
-      rotX: (Math.PI / 2) * slam + Math.sin(age * 7) * 0.04 * settle,
+      rotX: -(Math.PI / 2) * slam + Math.sin(age * 7) * 0.04 * settle,
     })
     hippy.torso.rotation.x = 0.4 * (1 - slam)
     hippy.head.rotation.x = mix(0.25, -0.1, slam)
@@ -1641,7 +1647,7 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
   } else if (t < 14.3) {
     const upU = ease(t, 13.3, 14.1)
     place(ukko, {
-      x: mix(-0.5, -0.75, upU),
+      x: -0.75,
       z: 0,
       y: mix(0.14, 0, upU),
       rotY: ukkoFace,
@@ -1655,11 +1661,11 @@ function applyFinishers(t: number, { ukko, hippy }: RigPair, effects: SpectacleE
     ukko.head.rotation.x = -0.1 * (1 - upU)
     const upH = ease(t, 13.4, 14.2)
     place(hippy, {
-      x: mix(-0.1, 0.35, upH),
+      x: mix(0.15, 0.35, upH),
       z: 0,
       y: mix(0.14, 0, upH),
       rotY: hippyFace,
-      rotX: (Math.PI / 2) * (1 - upH),
+      rotX: -(Math.PI / 2) * (1 - upH),
     })
     hippy.torso.rotation.x = 0.3 * Math.sin(Math.PI * upH)
     hippy.armL.rotation.set(0, 0, -mix(1.25, 0.16, upH))

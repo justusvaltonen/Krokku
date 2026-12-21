@@ -56,6 +56,8 @@ import {
   WRESTLING,
   advanceRound,
   blocksPlay,
+  crowdAwake,
+  crowdLine,
   describeWrestling,
   eligibleOthersFromRoster,
   isDisqualified,
@@ -72,6 +74,7 @@ import {
   STAGE_FADE_SECONDS,
   STAGE_FINISHER_CLIPS,
   STAGE_INTRO_END,
+  STAGE_MOVES,
   STAGE_TREE_OFFSET,
   WRESTLING_SPECTACLE_ID,
   createWrestlingStage,
@@ -439,7 +442,7 @@ export class WemblyGame {
       outcome: string
       blocksPlay: boolean
     } | null
-    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean; finisher: number; ending: boolean; fade: number } | null
+    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean; finisher: number; move: string | null; crowdAwake: boolean; ending: boolean; fade: number } | null
     hittingStyle: { id: string; label: string; speedMul: number; extraSpreadRad: number; mirrored: boolean }
     ball: { x: number; z: number }
     aimAngle: number
@@ -504,6 +507,8 @@ export class WemblyGame {
             visible: this.wrestlingStage.group.visible,
             cameraOn: this.wrestlingCamOn,
             finisher: this.wrestlingFinisher,
+            move: STAGE_MOVES[this.wrestlingFinisher - 1]?.id ?? null,
+            crowdAwake: this.wrestling ? crowdAwake(this.wrestling) : false,
             ending: this.wrestlingEnding,
             fade: this.wrestlingStage.group.visible ? this.wrestlingFade : 0,
           }
@@ -664,6 +669,7 @@ export class WemblyGame {
   private showWrestlingStage(): void {
     if (!this.wrestlingStage) return
     this.wrestlingStage.group.visible = true
+    this.wrestlingStage.setCrowd(this.wrestling ? crowdAwake(this.wrestling) : false)
     this.wrestlingStopAt = STAGE_INTRO_END
     this.wrestlingEnding = false
     this.wrestlingFade = 1
@@ -721,6 +727,7 @@ export class WemblyGame {
     this.wrestlingEnding = ending
     this.wrestlingFade = 1
     stage.group.visible = true
+    stage.setCrowd(this.wrestling ? crowdAwake(this.wrestling) : false)
     stage.setAlpha(1)
     stage.apply(this.wrestlingTime)
     this.updateWrestlingMove()
@@ -781,7 +788,7 @@ export class WemblyGame {
         ? `DISQUALIFIED this round: <b>${wrestlerNames().join(' + ')}</b>`
         : 'Disqualifications lifted for this round.'
     this.wrestlingVoteEl.textContent = `VOTE TO WAIT: ${w.voteWait} / ${w.eligibleOthers.length} eligible others — ${w.waitPassed ? 'THE FIELD WAITS' : 'PLAY CONTINUES'}`
-    this.wrestlingRoundEl.textContent = `${roundSummary(w)} · the Big Tree stands unchanged`
+    this.wrestlingRoundEl.textContent = `${roundSummary(w)} · ${crowdLine(w)} · the Big Tree stands unchanged`
     this.wrestlingOutcomeEl.textContent = w.ended
       ? w.outcome
       : this.isPlayBlocked()
