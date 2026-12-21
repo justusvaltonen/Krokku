@@ -72,7 +72,6 @@ import type { WrestlingEvent, WrestlingVariant } from './wrestling'
 import { beatAt, cameraFor } from '../wrestling-spectacle/variants'
 import {
   STAGE_FADE_SECONDS,
-  STAGE_FINISHER_CLIPS,
   STAGE_INTRO_END,
   STAGE_MOVES,
   STAGE_TREE_OFFSET,
@@ -82,6 +81,9 @@ import {
 import type { WrestlingStage } from './wrestlingStage'
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
+
+/** Pick prompt text for the round-end banner, from the finisher table. */
+const FINISHER_CHOICES = STAGE_MOVES.map((move, index) => `${index + 1} ${move.name}`).join(' · ')
 
 /** Structured game events pushed to subscribers (account progress sync). */
 export interface GameEvent {
@@ -246,8 +248,10 @@ export class WemblyGame {
   private wrestlingTime = 0
   /** Timeline time where the current show clip ends and holds. */
   private wrestlingStopAt = STAGE_INTRO_END
-  /** Next finisher clip to play at a round end. */
-  private wrestlingFinisher = 0
+  /** Index of the finisher the player picked (0-based, -1 = none yet). */
+  private wrestlingPick = -1
+  /** True after a round end, while the player picks the finisher to play. */
+  private wrestlingAwaitingPick = false
   /** True while the final finisher plays; the stage fades out when it ends. */
   private wrestlingEnding = false
   /** Stage opacity 1..0 while fading out after the final finisher. */
@@ -442,7 +446,7 @@ export class WemblyGame {
       outcome: string
       blocksPlay: boolean
     } | null
-    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean; finisher: number; move: string | null; crowdAwake: boolean; ending: boolean; fade: number } | null
+    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean; finisher: number; move: string | null; awaitingPick: boolean; crowdAwake: boolean; ending: boolean; fade: number } | null
     hittingStyle: { id: string; label: string; speedMul: number; extraSpreadRad: number; mirrored: boolean }
     ball: { x: number; z: number }
     aimAngle: number
@@ -506,8 +510,9 @@ export class WemblyGame {
             beat: beatAt(this.wrestlingStage.version, this.wrestlingTime),
             visible: this.wrestlingStage.group.visible,
             cameraOn: this.wrestlingCamOn,
-            finisher: this.wrestlingFinisher,
-            move: STAGE_MOVES[this.wrestlingFinisher - 1]?.id ?? null,
+            finisher: this.wrestlingPick + 1,
+            move: STAGE_MOVES[this.wrestlingPick]?.id ?? null,
+            awaitingPick: this.wrestlingAwaitingPick,
             crowdAwake: this.wrestling ? crowdAwake(this.wrestling) : false,
             ending: this.wrestlingEnding,
             fade: this.wrestlingStage.group.visible ? this.wrestlingFade : 0,
@@ -610,7 +615,8 @@ export class WemblyGame {
     this.wrestlingTime = 0
     this.wrestlingMoveText = ''
     this.wrestlingCamOn = true
-    this.wrestlingFinisher = 0
+    this.wrestlingPick = -1
+    this.wrestlingAwaitingPick = false
     this.wrestlingEnding = false
     this.showLandmark()
     this.showWrestlingStage()
@@ -623,13 +629,12 @@ export class WemblyGame {
   private afterWrestlingRound(): void {
     const w = this.wrestling
     if (!w) return
+    // At each round end (including the win) the show waits for the player pick.
+    this.wrestlingAwaitingPick = true
     if (w.ended) {
       this.hideLandmark()
-      // The win: play the last finisher, then stop the show when it ends.
-      this.playWrestlingFinisher(true)
       this.event(w.outcome)
     } else {
-      this.playWrestlingFinisher(false)
       this.event(describeWrestling(w))
     }
     this.renderWrestling()
@@ -695,8 +700,8 @@ export class WemblyGame {
       this.updateWrestlingMove()
       return
     }
-    // The intro build plays once on event start (the wrestlers are disqualified
-    // this round, so the show holds). Each round end plays one finisher clip.
+    // The intro build plays once on event start and holds. At each round end the
+    // player picks one finisher clip; it plays and holds its last frame.
     if (stage.group.visible) {
       if (this.wrestlingTime < this.wrestlingStopAt) {
         this.wrestlingTime = Math.min(this.wrestlingStopAt, this.wrestlingTime + dt)
@@ -712,25 +717,21 @@ export class WemblyGame {
     this.updateWrestlingMove()
   }
 
-  /** Start the next finisher clip at a round end (or the final one on a win). */
-  private playWrestlingFinisher(ending: boolean): void {
+  /** Player pick: play the chosen finisher clip now and hold its last frame. */
+  private pickWrestlingFinisher(index: number): void {
     const stage = this.wrestlingStage
-    if (!stage) return
-    const clip = STAGE_FINISHER_CLIPS[this.wrestlingFinisher]
-    if (!clip) {
-      this.hideWrestlingStage()
-      return
-    }
-    this.wrestlingFinisher += 1
-    this.wrestlingTime = clip.from
-    this.wrestlingStopAt = clip.to
-    this.wrestlingEnding = ending
-    this.wrestlingFade = 1
-    stage.group.visible = true
-    stage.setCrowd(this.wrestling ? crowdAwake(this.wrestling) : false)
-    stage.setAlpha(1)
+    const w = this.wrestling
+    const move = STAGE_MOVES[index]
+    if (!stage || !w || !this.wrestlingAwaitingPick || !move) return
+    this.wrestlingAwaitingPick = false
+    this.wrestlingPick = index
+    this.wrestlingTime = move.from
+    this.wrestlingStopAt = move.to
+    this.wrestlingEnding = w.ended
+    stage.setCrowd(crowdAwake(w))
     stage.apply(this.wrestlingTime)
     this.updateWrestlingMove()
+    this.event(w.ended ? `${move.name}! ${w.outcome}` : `${move.name}!`)
   }
 
   private updateWrestlingMove(): void {
@@ -744,7 +745,9 @@ export class WemblyGame {
       return
     }
     const beat = beatAt(stage.version, this.wrestlingTime)
-    const text = `${roundSummary(w)} · ${stage.version.name} — ${beat} · STAGE CAMERA ${this.wrestlingCamOn ? 'ON' : 'OFF'} (K)`
+    const text = this.wrestlingAwaitingPick
+      ? `${roundSummary(w)} — Pick a finisher: ${FINISHER_CHOICES}`
+      : `${roundSummary(w)} · ${stage.version.name} — ${beat} · STAGE CAMERA ${this.wrestlingCamOn ? 'ON' : 'OFF'} (K)`
     if (text !== this.wrestlingMoveText) {
       this.wrestlingMoveText = text
       this.wrestlingMoveEl.textContent = text
@@ -815,6 +818,8 @@ export class WemblyGame {
       if (event.code === 'KeyT' && !event.repeat) this.addTamper()
       if (event.code === 'KeyH' && !event.repeat) this.cycleHittingStyle()
       if (event.code === 'KeyK' && !event.repeat) this.toggleWrestlingCamera()
+      const pickKey = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)
+      if (pickKey && !event.repeat) this.pickWrestlingFinisher(Number(pickKey[1]) - 1)
       if (event.code === 'KeyV' && !event.repeat) this.toggleVectors()
       if (event.code === 'KeyZ') this.cycleWobble()
       if (event.code === 'KeyG') this.cycleGrass()
@@ -1061,7 +1066,8 @@ export class WemblyGame {
     this.round = 1
     this.blockedWait = 0
     this.wrestlingTime = 0
-    this.wrestlingFinisher = 0
+    this.wrestlingPick = -1
+    this.wrestlingAwaitingPick = false
     this.wrestlingStopAt = STAGE_INTRO_END
     this.wrestlingEnding = false
     this.hideLandmark()
