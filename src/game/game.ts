@@ -98,6 +98,8 @@ import {
   readTutorialSeen,
   tutorialStepAt,
 } from './tutorial'
+import { SOLO_RUN_VERSION, clearSoloRun, isResumable, readSoloRun, writeSoloRun } from './resume'
+import type { SoloRun } from './resume'
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 
@@ -335,6 +337,9 @@ export class WemblyGame {
   private readonly tutorialNext = $('tutorial-next')
   private readonly tutorialBtn = $('open-tutorial')
   private readonly soundBtn = $('sound-toggle')
+  private readonly continueBtn = $('continue-run') as HTMLButtonElement | null
+  /** Saved solo run offered after a reload (F7); null when none waits. */
+  private savedRun: SoloRun | null = null
   /** True while the first-run tutorial overlay is open (blocks shots). */
   private tutorialOpen = false
   private tutorialStep = 0
@@ -496,6 +501,7 @@ export class WemblyGame {
     this.event('Wembly is ready. Find the line, then take the shot.')
     this.loop.start()
     this.initTutorial()
+    this.initResume()
     this.syncSoundButton()
     // Debug handle for browser smoke tests (read-only snapshots via debugState).
     ;(window as unknown as { __wembly?: WemblyGame }).__wembly = this
@@ -761,6 +767,7 @@ export class WemblyGame {
     canUndo: boolean
     tutorial: { open: boolean; step: number; seen: boolean }
     soundOn: boolean
+    resume: { available: boolean; turns: number | null }
   } {
     const club = this.character.userData.club as
       | { grip: THREE.Mesh; accent: THREE.Mesh; marker: THREE.Mesh }
@@ -812,6 +819,7 @@ export class WemblyGame {
       canUndo: this.canUndo(),
       tutorial: { open: this.tutorialOpen, step: this.tutorialStep, seen: readTutorialSeen() },
       soundOn: soundOn(),
+      resume: { available: this.savedRun !== null, turns: this.savedRun?.turns ?? null },
       clubColors: club
         ? {
             grip: (club.grip.material as THREE.MeshStandardMaterial).color.getHex(),
@@ -1033,7 +1041,152 @@ export class WemblyGame {
     this.eventLog.push('Undo — the last shot is taken back.')
     this.eventEl.textContent = 'Undo — the last shot is taken back.'
     this.updateHud()
+    this.persistSoloRun()
     return true
+  }
+
+  // --- resume solo run (F7) -----------------------------------------------
+
+  /** Live solo state shaped for the saved-run helpers. */
+  private soloRunNow(): SoloRun {
+    const ball = this.balls[0]
+    return {
+      version: SOLO_RUN_VERSION,
+      savedAt: Date.now(),
+      turns: this.turns,
+      round: this.round,
+      wobble: this.wobble,
+      tamper: this.tamper,
+      grass: this.grass,
+      wobbleMode: this.wobbleMode,
+      angle: this.angle,
+      handleHeight: this.handleHeight,
+      styleId: this.style.id,
+      ball: {
+        playerId: ball.playerId,
+        x: ball.mesh.position.x,
+        y: ball.mesh.position.y,
+        z: ball.mesh.position.z,
+        cleared: ball.cleared,
+        finished: ball.finished,
+        sitOut: ball.sitOut,
+      },
+      obstacles: this.obstacles.map(obstacle => ({
+        id: obstacle.id,
+        x: obstacle.mesh.position.x,
+        y: obstacle.mesh.position.y,
+        z: obstacle.mesh.position.z,
+        moved: obstacle.moved,
+      })),
+    }
+  }
+
+  /** Save the solo run after a settled shot; clear it in party or after a win. */
+  private persistSoloRun(): void {
+    if (this.partySize !== 1 || this.won || this.turns < 1) {
+      clearSoloRun()
+      return
+    }
+    const run = this.soloRunNow()
+    if (isResumable(run)) writeSoloRun(run)
+    else clearSoloRun()
+  }
+
+  /** Offer the saved solo run once after a page load. */
+  private initResume(): void {
+    this.savedRun = readSoloRun()
+    this.syncContinueButton()
+  }
+
+  private syncContinueButton(): void {
+    if (!this.continueBtn) return
+    const run = this.savedRun
+    if (!run || this.partySize !== 1) {
+      this.continueBtn.classList.add('hidden')
+      return
+    }
+    this.continueBtn.textContent = `CONTINUE SOLO RUN — ${run.turns} TURN${run.turns === 1 ? '' : 'S'}`
+    this.continueBtn.classList.remove('hidden')
+  }
+
+  private discardSavedRun(): void {
+    this.savedRun = null
+    clearSoloRun()
+    this.syncContinueButton()
+  }
+
+  /** Put a saved solo run back on the course (F7). */
+  private resumeSoloRun(): boolean {
+    const run = this.savedRun
+    if (!run || this.partySize !== 1) return false
+    if (this.shotInMotion || this.striking || this.charging || this.touchingChoice || this.won) return false
+    this.savedRun = null
+    this.syncContinueButton()
+    const radius = CONFIG.player.ballRadius
+    const ball = this.balls[0]
+    if (ball) {
+      ball.cleared = Math.max(0, Math.min(this.gates.length, Math.floor(run.ball.cleared)))
+      ball.finished = false
+      ball.sitOut = Math.max(0, Math.floor(run.ball.sitOut))
+      ball.mesh.position.set(run.ball.x, groundY(run.ball.x, run.ball.z, this.course) + radius, run.ball.z)
+      ball.velocity.set(0, 0, 0)
+      ball.moving = false
+    }
+    for (const saved of run.obstacles) {
+      const obstacle = this.obstacles.find(entry => entry.id === saved.id)
+      if (!obstacle) continue
+      obstacle.mesh.position.set(saved.x, saved.y, saved.z)
+      obstacle.moved = saved.moved
+    }
+    this.turns = Math.max(0, Math.floor(run.turns))
+    this.round = Math.max(1, Math.floor(run.round))
+    this.wobble = Math.max(0, Math.min(1, run.wobble))
+    this.tamper = clampTamper(Math.floor(run.tamper))
+    this.grass = (GRASS_LEVELS as readonly string[]).includes(run.grass) ? (run.grass as GrassLevel) : this.grass
+    this.wobbleMode = (WOBBLE_MODES as readonly string[]).includes(run.wobbleMode)
+      ? (run.wobbleMode as WobbleMode)
+      : this.wobbleMode
+    this.angle = run.angle
+    this.handleHeight = Math.max(0.05, Math.min(1.1, run.handleHeight))
+    this.style = hittingStyle(run.styleId)
+    this.shotInMotion = false
+    this.striking = false
+    this.strikeTime = 0
+    this.pendingVelocity = null
+    this.charging = false
+    this.power = 0
+    this.skillshotArmed = false
+    this.touchingChoice = null
+    this.strokeKind = 'shot'
+    this.won = false
+    this.winnerId = null
+    this.undoSnapshot = null
+    this.wrestling = null
+    this.blockedWait = 0
+    this.wrestlingTime = 0
+    this.wrestlingPick = -1
+    this.wrestlingAwaitingPick = false
+    this.wrestlingEnding = false
+    this.hideLandmark()
+    this.hideWrestlingStage()
+    this.renderWrestling()
+    this.status.classList.remove('win')
+    this.luckModal.classList.add('hidden')
+    this.applyActivePlayer(0, false)
+    this.applyStylePose()
+    this.syncGates()
+    this.event(
+      `Solo run resumed — ${this.turns} turn${this.turns === 1 ? '' : 's'}, gate ${this.currentGate} / ${this.gates.length}.`,
+    )
+    this.updateHud()
+    return true
+  }
+
+  /** Test hooks (F7): query, apply or discard the saved solo run. */
+  readonly debugResume = {
+    available: (): boolean => this.savedRun !== null,
+    continue: (): boolean => this.resumeSoloRun(),
+    discard: (): void => this.discardSavedRun(),
   }
 
   /** Test hooks (F5): open/close/step the first-run tutorial through the real UI. */
@@ -1132,6 +1285,7 @@ export class WemblyGame {
     // the turn until the shooter picks an extra shot or the Newton's cradle.
     if (this.strokeKind === 'shot' && !this.won && this.checkTouching()) return
     this.endTurn()
+    this.persistSoloRun()
   }
 
   /** True (and prompts) when the active ball may invoke the Balls Touching rule. */
@@ -1587,6 +1741,9 @@ export class WemblyGame {
       this.syncSoundButton()
       if (soundOn()) playSound('handoff')
     })
+    this.continueBtn?.addEventListener('click', () => {
+      if (!this.resumeSoloRun()) this.event('No saved solo run to continue.')
+    })
   }
 
   // --- first-run tutorial + sound (F5, F6) ---------------------------------
@@ -1875,6 +2032,9 @@ export class WemblyGame {
       }
     }
     this.resetBall()
+    this.savedRun = null
+    clearSoloRun()
+    this.syncContinueButton()
     this.event('Wembly reset. The bicycle remains sacred.')
     this.luckModal.classList.add('hidden')
     this.emitGameEvent('restart')
@@ -2119,6 +2279,9 @@ export class WemblyGame {
     )
     this.status.textContent = 'COURSE COMPLETE'
     this.status.classList.add('win')
+    clearSoloRun()
+    this.savedRun = null
+    this.syncContinueButton()
     this.emitGameEvent('win')
   }
 

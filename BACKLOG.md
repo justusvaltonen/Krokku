@@ -450,8 +450,13 @@ first concrete step below (F1).
       mobile; never throws when audio or vibration is missing. SOUND ON/OFF toggle in
       the telemetry card persists in `wembly.sound`. Tests in
       `tests/tutorial-sound.test.ts`.
-- [ ] **F7. Resume a solo game after reload.** Save the current solo run to
-      local storage and offer "Continue" (works signed out and offline).
+- [x] **F7. Resume a solo game after reload.** ✅ Done: solo runs are saved to
+      localStorage `wembly.run.solo` after each settled shot (ball, gate progress,
+      turns, round, wobble, tamper, grass, wobble mode, aim, handle, style and
+      chair positions). After a reload a CONTINUE SOLO RUN button shows the saved
+      turn count; it restores the run, and works signed out and offline. Reset,
+      party change and a win clear the save. Pure helpers in `src/game/resume.ts`,
+      tests in `tests/resume-run.test.ts`.
 - [ ] **F8. Screenshot comparison in CI.** Reference screenshots of key views
       (play, editor, HUD, party handoff) with a pixel tolerance.
 - [ ] **F9. Performance budget check.** Frame-time limit on a low-end profile

@@ -81,6 +81,9 @@ h1 { margin: 3px 0 0; color: var(--ink); font-size: clamp(28px, 4vw, 54px); line
    under the meters so the controls card height checked by verify-hud is unchanged. */
 .telemetry-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
 .telemetry-actions button { margin-top: 0; min-width: 0; padding: 6px 4px; overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+/* Resume solo run (F7): appears only when a saved run waits after a reload. */
+.continue-run { margin-top: 8px; padding: 8px 10px; border-color: rgba(139, 232, 175, .5); color: var(--mint); }
+.continue-run:hover { background: rgba(139, 232, 175, .12); }
 .controls-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .controls > button { margin-top: 9px; padding: 8px 10px; }
 .controls-toggle { width: auto; margin: 0; padding: 4px 9px; border-radius: 999px; font-size: 9px; letter-spacing: .08em; }

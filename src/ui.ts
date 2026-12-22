@@ -67,6 +67,7 @@ export function setUi(): void {
           <button id="sound-toggle" type="button" aria-pressed="true">SOUND: ON</button>
           <button id="undo-shot" type="button" title="Undo the last shot (U)" aria-label="Undo the last shot" disabled>UNDO — U</button>
         </div>
+        <button id="continue-run" class="continue-run hidden" type="button">CONTINUE SOLO RUN</button>
       </section>
       <section class="card shot-panel">
         <div class="card-label">SHOT READOUT</div>
