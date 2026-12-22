@@ -43,6 +43,7 @@ export function setUi(): void {
           <p><kbd>1 2 3</kbd> pick a wrestling finisher at round end</p>
           <p><kbd>1</kbd> extra shot · <kbd>2</kbd> Newton cradle when balls touch</p>
           <p><kbd>P</kbd> party size 1–5 players (starts a fresh round)</p>
+          <p><kbd>U</kbd> undo the last shot</p>
         </div>
         <button id="vectors-toggle">ELEVATION VECTORS: ON</button>
         <button id="style-cycle">HITTING STYLE: ONE-HAND — H TO CYCLE</button>
@@ -61,6 +62,11 @@ export function setUi(): void {
         </div>
         <div class="meter-row"><span>POWER</span><div class="meter"><i id="power-fill"></i></div></div>
         <div class="meter-row"><span>TAMPER</span><div class="meter"><i id="tamper-fill"></i></div><b id="tamper-count">x0</b></div>
+        <div class="telemetry-actions">
+          <button id="open-tutorial" type="button">HOW TO PLAY</button>
+          <button id="sound-toggle" type="button" aria-pressed="true">SOUND: ON</button>
+          <button id="undo-shot" type="button" title="Undo the last shot (U)" aria-label="Undo the last shot" disabled>UNDO — U</button>
+        </div>
       </section>
       <section class="card shot-panel">
         <div class="card-label">SHOT READOUT</div>
@@ -95,6 +101,18 @@ export function setUi(): void {
         <h2 id="handoff-name">Generic Croquet Player</h2>
         <p>Take your shot when you are ready.</p>
         <button id="handoff-start" class="primary">START TURN</button>
+      </div>
+    </div>
+    <div id="tutorial" class="tutorial hidden" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+      <div class="tutorial-card">
+        <div class="eyebrow" id="tutorial-count">HOW TO PLAY · 1 / 4</div>
+        <h2 id="tutorial-title">Aim the shot</h2>
+        <p id="tutorial-body"></p>
+        <div class="tutorial-keys" id="tutorial-keys"></div>
+        <div class="tutorial-actions">
+          <button id="tutorial-skip" type="button">SKIP</button>
+          <button id="tutorial-next" type="button" class="primary">NEXT</button>
+        </div>
       </div>
     </div>
     <div id="account-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Wembly account">

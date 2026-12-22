@@ -89,6 +89,15 @@ import {
   createWrestlingStage,
 } from './wrestlingStage'
 import type { WrestlingStage } from './wrestlingStage'
+import { playSound, soundOn, toggleSound } from './sound'
+import {
+  TUTORIAL_STEPS,
+  clampTutorialStep,
+  markTutorialSeen,
+  nextTutorialStep,
+  readTutorialSeen,
+  tutorialStepAt,
+} from './tutorial'
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 
@@ -141,6 +150,102 @@ type RuntimeBall = {
   sitOut: number
   /** True while physics is moving this ball (shot, knock-on or cradle blast). */
   moving: boolean
+}
+
+/** Deep-copied state a shot can change (F2 undo shot). Pure data: no Three/DOM. */
+export type UndoBallState = {
+  playerId: string
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  cleared: number
+  finished: boolean
+  sitOut: number
+  moving: boolean
+}
+
+export type UndoObstacleState = {
+  id: string
+  x: number
+  y: number
+  z: number
+  moved: boolean
+}
+
+export type UndoState = {
+  balls: UndoBallState[]
+  activeIndex: number
+  turns: number
+  won: boolean
+  winnerId: string | null
+  wobble: number
+  tamper: number
+  round: number
+  obstacles: UndoObstacleState[]
+  event: string
+}
+
+/** Conditions that block a take-back (shot moving, modal open, won, blocked). */
+export type UndoFlags = {
+  shotInMotion: boolean
+  striking: boolean
+  charging: boolean
+  won: boolean
+  handoffOpen: boolean
+  touchingAwaiting: boolean
+  wrestlingActive: boolean
+  playBlocked: boolean
+}
+
+/** Copy the live state so later changes to it cannot edit the snapshot. */
+export function captureUndoState(state: UndoState): UndoState {
+  return {
+    balls: state.balls.map(ball => ({ ...ball })),
+    activeIndex: state.activeIndex,
+    turns: state.turns,
+    won: state.won,
+    winnerId: state.winnerId,
+    wobble: state.wobble,
+    tamper: state.tamper,
+    round: state.round,
+    obstacles: state.obstacles.map(obstacle => ({ ...obstacle })),
+    event: state.event,
+  }
+}
+
+/** Independent copy of a snapshot, ready to apply back to the game. */
+export function restoreUndoState(snapshot: UndoState): UndoState {
+  return captureUndoState(snapshot)
+}
+
+/** True when a snapshot exists and nothing blocks a take-back. */
+export function undoAvailable(snapshot: UndoState | null, flags: UndoFlags): boolean {
+  if (!snapshot) return false
+  return !(
+    flags.shotInMotion ||
+    flags.striking ||
+    flags.charging ||
+    flags.won ||
+    flags.handoffOpen ||
+    flags.touchingAwaiting ||
+    flags.wrestlingActive ||
+    flags.playBlocked
+  )
+}
+
+/**
+ * One-level take-back: returns the snapshot to restore and clears it (one use
+ * only). A second call, or any blocked call, restores nothing.
+ */
+export function takeUndo(
+  snapshot: UndoState | null,
+  flags: UndoFlags,
+): { snapshot: UndoState | null; restored: UndoState | null } {
+  if (!undoAvailable(snapshot, flags) || !snapshot) return { snapshot, restored: null }
+  return { snapshot: null, restored: restoreUndoState(snapshot) }
 }
 
 export class WemblyGame {
@@ -220,8 +325,25 @@ export class WemblyGame {
   private readonly handoffEl = $('handoff')
   private readonly handoffNameEl = $('handoff-name')
   private readonly handoffStart = $('handoff-start')
+  private readonly undoBtn = $('undo-shot') as HTMLButtonElement | null
+  private readonly tutorialEl = $('tutorial')
+  private readonly tutorialCountEl = $('tutorial-count')
+  private readonly tutorialTitleEl = $('tutorial-title')
+  private readonly tutorialBodyEl = $('tutorial-body')
+  private readonly tutorialKeysEl = $('tutorial-keys')
+  private readonly tutorialSkip = $('tutorial-skip')
+  private readonly tutorialNext = $('tutorial-next')
+  private readonly tutorialBtn = $('open-tutorial')
+  private readonly soundBtn = $('sound-toggle')
+  /** True while the first-run tutorial overlay is open (blocks shots). */
+  private tutorialOpen = false
+  private tutorialStep = 0
+  /** Throttle repeated ball-contact sounds inside one touch. */
+  private lastContactSoundAt = -1
   /** Player id shown on the pass-the-device prompt (null when it is hidden). */
   private handoff: string | null = null
+  /** Snapshot of the state right before the last shot was struck (F2 undo). */
+  private undoSnapshot: UndoState | null = null
   private scoreSig = ''
   private controlsOpen = false
 
@@ -373,6 +495,8 @@ export class WemblyGame {
     this.loop = new GameLoop({ step: step => this.step(step), render: (_alpha, delta) => this.renderFrame(delta) })
     this.event('Wembly is ready. Find the line, then take the shot.')
     this.loop.start()
+    this.initTutorial()
+    this.syncSoundButton()
     // Debug handle for browser smoke tests (read-only snapshots via debugState).
     ;(window as unknown as { __wembly?: WemblyGame }).__wembly = this
   }
@@ -562,6 +686,7 @@ export class WemblyGame {
     this.handoffNameEl.textContent = identity.playerName
     this.handoffEl.style.setProperty('--player', identity.cssColor)
     this.handoffEl.classList.remove('hidden')
+    playSound('handoff')
     this.updateHud()
   }
 
@@ -633,6 +758,9 @@ export class WemblyGame {
       choices: string[]
     }
     handoff: { playerId: string; name: string; cssColor: string } | null
+    canUndo: boolean
+    tutorial: { open: boolean; step: number; seen: boolean }
+    soundOn: boolean
   } {
     const club = this.character.userData.club as
       | { grip: THREE.Mesh; accent: THREE.Mesh; marker: THREE.Mesh }
@@ -681,6 +809,9 @@ export class WemblyGame {
             return { playerId: this.handoff, name: id.playerName, cssColor: id.cssColor }
           })()
         : null,
+      canUndo: this.canUndo(),
+      tutorial: { open: this.tutorialOpen, step: this.tutorialStep, seen: readTutorialSeen() },
+      soundOn: soundOn(),
       clubColors: club
         ? {
             grip: (club.grip.material as THREE.MeshStandardMaterial).color.getHex(),
@@ -784,12 +915,14 @@ export class WemblyGame {
       const index = this.balls.findIndex(ball => ball.playerId === playerId)
       if (index < 0 || index >= this.partySize || this.balls[index].finished) return false
       this.hideHandoff()
+      this.undoSnapshot = null
       this.applyActivePlayer(index, false)
       return true
     },
     /** Start one ball moving through the real physics loop (ball-contact tests). */
     kick: (playerId: string, vx: number, vz: number): boolean => {
       if (this.shotInMotion || this.striking || this.won || this.touchingChoice) return false
+      this.undoSnapshot = null
       const ball = this.balls.find(b => b.playerId === playerId && b.playing)
       if (!ball) return false
       ball.velocity.set(vx, 0, vz)
@@ -801,10 +934,128 @@ export class WemblyGame {
     },
   }
 
+  // --- undo shot (F2) ---------------------------------------------------
+
+  /** Live state, shaped for the pure undo helpers. */
+  private liveUndoState(): UndoState {
+    return {
+      balls: this.balls.map(ball => ({
+        playerId: ball.playerId,
+        x: ball.mesh.position.x,
+        y: ball.mesh.position.y,
+        z: ball.mesh.position.z,
+        vx: ball.velocity.x,
+        vy: ball.velocity.y,
+        vz: ball.velocity.z,
+        cleared: ball.cleared,
+        finished: ball.finished,
+        sitOut: ball.sitOut,
+        moving: ball.moving,
+      })),
+      activeIndex: this.activeIndex,
+      turns: this.turns,
+      won: this.won,
+      winnerId: this.winnerId,
+      wobble: this.wobble,
+      tamper: this.tamper,
+      round: this.round,
+      obstacles: this.obstacles.map(obstacle => ({
+        id: obstacle.id,
+        x: obstacle.mesh.position.x,
+        y: obstacle.mesh.position.y,
+        z: obstacle.mesh.position.z,
+        moved: obstacle.moved,
+      })),
+      event: this.eventEl.textContent ?? '',
+    }
+  }
+
+  private undoFlags(): UndoFlags {
+    return {
+      shotInMotion: this.shotInMotion,
+      striking: this.striking,
+      charging: this.charging,
+      won: this.won,
+      handoffOpen: this.handoff !== null,
+      touchingAwaiting: this.touchingChoice !== null,
+      wrestlingActive: this.wrestling !== null,
+      playBlocked: this.isPlayBlocked(),
+    }
+  }
+
+  private canUndo(): boolean {
+    return undoAvailable(this.undoSnapshot, this.undoFlags())
+  }
+
+  /** Take back the last shot: put the ball, turn, gates, chairs and stats back. */
+  private undo(): boolean {
+    const result = takeUndo(this.undoSnapshot, this.undoFlags())
+    if (!result.restored) return false
+    const snapshot = result.restored
+    this.undoSnapshot = result.snapshot
+    for (const saved of snapshot.balls) {
+      const ball = this.balls.find(b => b.playerId === saved.playerId)
+      if (!ball) continue
+      ball.mesh.position.set(saved.x, saved.y, saved.z)
+      ball.velocity.set(saved.vx, saved.vy, saved.vz)
+      ball.cleared = saved.cleared
+      ball.finished = saved.finished
+      ball.sitOut = saved.sitOut
+      ball.moving = false
+    }
+    for (const saved of snapshot.obstacles) {
+      const obstacle = this.obstacles.find(o => o.id === saved.id)
+      if (!obstacle) continue
+      obstacle.mesh.position.set(saved.x, saved.y, saved.z)
+      obstacle.moved = saved.moved
+    }
+    this.turns = snapshot.turns
+    this.won = false
+    this.winnerId = snapshot.winnerId
+    this.wobble = snapshot.wobble
+    this.tamper = snapshot.tamper
+    this.round = snapshot.round
+    this.shotInMotion = false
+    this.striking = false
+    this.strikeTime = 0
+    this.pendingVelocity = null
+    this.charging = false
+    this.power = 0
+    this.touchingChoice = null
+    this.strokeKind = 'shot'
+    this.status.classList.remove('win')
+    this.applyActivePlayer(Math.max(0, Math.min(this.partySize - 1, snapshot.activeIndex)), false)
+    // Party mode: the previous shooter gets the handoff prompt again before the retry.
+    this.showHandoff(this.identity.playerId)
+    const previous = snapshot.event
+    if (previous) this.eventEl.textContent = previous
+    // Append the undo notice to the history and show a short note on screen.
+    this.eventLog.push('Undo — the last shot is taken back.')
+    this.eventEl.textContent = 'Undo — the last shot is taken back.'
+    this.updateHud()
+    return true
+  }
+
+  /** Test hooks (F5): open/close/step the first-run tutorial through the real UI. */
+  readonly debugTutorial = {
+    open: (): void => this.openTutorial(0),
+    close: (): void => this.closeTutorial(),
+    isOpen: (): boolean => this.tutorialOpen,
+    step: (): number => this.tutorialStep,
+    next: (): void => this.advanceTutorial(),
+  }
+
+  /** Test hooks (F2): take back the last shot or query availability. */
+  readonly debugUndo = {
+    canUndo: (): boolean => this.canUndo(),
+    undo: (): boolean => this.undo(),
+  }
+
   readonly debugTouching = {
     /** Place the active ball touching a partner ball with equal gate progress. */
     arm: (partnerId: string, gates = 0): boolean => {
       if (this.shotInMotion || this.striking || this.won) return false
+      this.undoSnapshot = null
       const other = this.balls.find(ball => ball.playerId === partnerId && ball.playing)
       const shooter = this.activeBall
       if (!other || other === shooter) return false
@@ -931,6 +1182,7 @@ export class WemblyGame {
     const other = this.balls.find(ball => ball.playerId === choice.partnerId)
     if (!shooter || !other) return false
     this.touchingChoice = null
+    this.undoSnapshot = null
     if (pick === 'extra-shot') {
       this.event(`${this.playerName(shooter.playerId)} takes the extra shot.`)
       this.updateHud()
@@ -994,6 +1246,7 @@ export class WemblyGame {
       this.updateHud()
       return
     }
+    playSound('turnEnd')
     this.applyActivePlayer(result.index, false)
     this.showHandoff(this.identity.playerId)
     const prefix = notes.length ? `${notes.join(' ')} ` : ''
@@ -1201,6 +1454,18 @@ export class WemblyGame {
 
   private addInput(): void {
     window.addEventListener('keydown', event => {
+      // The tutorial overlay owns the keyboard while it is open: Space/Enter
+      // advance it and MUST NOT charge a shot, Esc closes it, then we stop.
+      if (this.tutorialOpen) {
+        if (event.code === 'Escape') {
+          event.preventDefault()
+          if (!event.repeat) this.closeTutorial()
+        } else if (event.code === 'Enter' || event.code === 'NumpadEnter' || event.code === 'Space') {
+          event.preventDefault()
+          if (!event.repeat) this.advanceTutorial()
+        }
+        return
+      }
       if (event.code === 'ArrowLeft' || event.code === 'KeyA') this.angle -= event.shiftKey ? 0.01 : 0.045
       if (event.code === 'ArrowRight' || event.code === 'KeyD') this.angle += event.shiftKey ? 0.01 : 0.045
       if (event.code === 'ArrowUp' || event.code === 'KeyW') this.handleHeight = Math.min(1.1, this.handleHeight + (event.shiftKey ? 0.01 : 0.05))
@@ -1216,6 +1481,9 @@ export class WemblyGame {
       if (event.code === 'Period') this.rig.strafe(1, 0)
       if (event.code === 'KeyT' && !event.repeat) this.addTamper()
       if (event.code === 'KeyH' && !event.repeat) this.cycleHittingStyle()
+      if (event.code === 'KeyU' && !event.repeat) {
+        if (!this.undo()) this.event('Nothing to undo right now.')
+      }
       if (event.code === 'KeyP' && !event.repeat) this.cyclePartySize()
       if (event.code === 'KeyK' && !event.repeat) this.toggleWrestlingCamera()
       const pickKey = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)
@@ -1251,7 +1519,7 @@ export class WemblyGame {
       if (event.code === 'KeyY' && !this.luckModal.classList.contains('hidden')) this.closeLuckshot(true)
     })
     this.renderer.domElement.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || this.shotInMotion || this.won || this.striking || this.handoff || !this.luckModal.classList.contains('hidden')) return
+      if (event.button !== 0 || this.shotInMotion || this.won || this.striking || this.handoff || this.tutorialOpen || !this.luckModal.classList.contains('hidden')) return
       if (this.refuseBlockedShot()) return
       this.charging = true
       this.power = 0
@@ -1308,6 +1576,76 @@ export class WemblyGame {
     this.partyBtn.addEventListener('click', () => this.cyclePartySize())
     this.controlsToggle.addEventListener('click', () => this.toggleControls())
     this.handoffStart.addEventListener('click', () => this.dismissHandoff())
+    this.undoBtn?.addEventListener('click', () => {
+      if (!this.undo()) this.event('Nothing to undo right now.')
+    })
+    this.tutorialNext.addEventListener('click', () => this.advanceTutorial())
+    this.tutorialSkip.addEventListener('click', () => this.closeTutorial())
+    this.tutorialBtn?.addEventListener('click', () => this.openTutorial(0))
+    this.soundBtn?.addEventListener('click', () => {
+      toggleSound()
+      this.syncSoundButton()
+      if (soundOn()) playSound('handoff')
+    })
+  }
+
+  // --- first-run tutorial + sound (F5, F6) ---------------------------------
+
+  /** Show the tutorial on a real first play (not under automation/smokes). */
+  private initTutorial(): void {
+    if (readTutorialSeen()) {
+      this.closeTutorial(false)
+      return
+    }
+    // Browser smokes run with navigator.webdriver; never block them with the modal.
+    const automated = typeof navigator !== 'undefined' && navigator.webdriver === true
+    if (automated) {
+      this.closeTutorial(false)
+      return
+    }
+    this.openTutorial(0)
+  }
+
+  private openTutorial(step = 0): void {
+    this.tutorialStep = clampTutorialStep(step)
+    this.tutorialOpen = true
+    this.tutorialEl.classList.remove('hidden')
+    this.renderTutorial()
+  }
+
+  private renderTutorial(): void {
+    const step = tutorialStepAt(this.tutorialStep)
+    const last = this.tutorialStep >= TUTORIAL_STEPS.length - 1
+    this.tutorialCountEl.textContent = step.eyebrow
+    this.tutorialTitleEl.textContent = step.title
+    this.tutorialBodyEl.textContent = step.body
+    this.tutorialKeysEl.innerHTML = step.keys.map(key => `<kbd>${key}</kbd>`).join('')
+    this.tutorialNext.textContent = last ? 'GOT IT' : 'NEXT'
+  }
+
+  private advanceTutorial(): void {
+    if (this.tutorialStep >= TUTORIAL_STEPS.length - 1) {
+      this.closeTutorial()
+      return
+    }
+    this.tutorialStep = nextTutorialStep(this.tutorialStep)
+    this.renderTutorial()
+  }
+
+  /** Close the tutorial and remember it is done (unless the caller opts out). */
+  private closeTutorial(markSeen = true): void {
+    this.tutorialOpen = false
+    this.charging = false
+    this.power = 0
+    this.tutorialEl.classList.add('hidden')
+    if (markSeen) markTutorialSeen()
+  }
+
+  private syncSoundButton(): void {
+    if (!this.soundBtn) return
+    const on = soundOn()
+    this.soundBtn.textContent = on ? 'SOUND: ON' : 'SOUND: OFF'
+    this.soundBtn.setAttribute('aria-pressed', String(on))
   }
 
   /** Show or hide the key list; the action buttons stay visible either way. */
@@ -1407,6 +1745,8 @@ export class WemblyGame {
     }
     const luck = this.skillshotArmed
     this.skillshotArmed = false
+    // Save the pre-shot state so U / UNDO can take the shot back (F2).
+    this.undoSnapshot = captureUndoState(this.liveUndoState())
     this.turns += 1
     // One shared launch path (B10/B11): charge + handle + grass + tamper +
     // style, with all randomness injected as rolls. Style modifiers are
@@ -1501,6 +1841,7 @@ export class WemblyGame {
     this.pendingVelocity = null
     this.touchingChoice = null
     this.winnerId = null
+    this.undoSnapshot = null
     this.strokeKind = 'shot'
     this.turns = 0
     this.won = false
@@ -1562,6 +1903,7 @@ export class WemblyGame {
         this.activeBall.velocity.copy(this.pendingVelocity)
         this.activeBall.moving = true
         this.pendingVelocity = null
+        playSound('strike')
         this.shotInMotion = true
         this.shotElapsed = 0
         this.strokeKind = 'shot'
@@ -1679,6 +2021,10 @@ export class WemblyGame {
         if (Math.hypot(hit.b.velocity.x, hit.b.velocity.z) > CONFIG.shot.settleSpeed) b.moving = true
         if (closing > 0.25) {
           this.event(`${this.playerName(a.playerId)}'s ball touches ${this.playerName(b.playerId)}'s ball.`)
+          if (this.shotElapsed - this.lastContactSoundAt > 0.15) {
+            this.lastContactSoundAt = this.shotElapsed
+            playSound('contact')
+          }
         }
       }
     }
@@ -1971,6 +2317,7 @@ export class WemblyGame {
     this.powerFill.style.width = `${this.power * 100}%`
     this.tamperFill.style.width = `${(clampTamper(this.tamper) / TAMPER.max) * 100}%`
     this.tamperCount.textContent = `x${clampTamper(this.tamper)}`
+    if (this.undoBtn) this.undoBtn.disabled = !this.canUndo()
     if (!this.won) {
       this.status.textContent = this.handoff
         ? 'HANDOFF'

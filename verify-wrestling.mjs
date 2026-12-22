@@ -149,11 +149,16 @@ check(ui.text.includes('THE FIELD WAITS'), 'banner shows THE FIELD WAITS')
 await page.screenshot({ path: `${SHOTS}/wrestling-wait.png` })
 
 // --- 5. deterministic end: advance the remaining rounds --------------------
-for (const remaining of [2, 1]) {
+// The blocked round auto-advances after 12 s, so on a slow machine it can
+// tick before this loop starts. Advance until the event ends instead of
+// assuming a fixed schedule; the end assertions below stay the same.
+for (let i = 0; i < 5; i += 1) {
+  const cur = await snap()
+  if (!cur.wrestling || cur.wrestling.ended) break
+  const before = cur.wrestling.roundsRemaining
   await page.evaluate(() => window.__wembly.debugWrestling.advanceRound())
-  await waitSnap(`s => s.wrestling !== null && s.wrestling.roundsRemaining === ${remaining}`)
+  await waitSnap(`s => s.wrestling !== null && (s.wrestling.ended === true || s.wrestling.roundsRemaining < ${before})`)
 }
-await page.evaluate(() => window.__wembly.debugWrestling.advanceRound())
 await waitSnap('s => s.wrestling !== null && s.wrestling.ended === true')
 state = await snap()
 check(state.wrestling.ended === true && state.wrestling.roundsRemaining === 0, 'event ends after its duration')

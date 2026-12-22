@@ -415,6 +415,54 @@ username/password plus password recovery).
       `Croquette_Game_Introduction.mp4`).
 - [ ] Backend features beyond accounts (matchmaking/multiplayer persistence) — deferred.
 
+## P4 — Follow-up ideas (user, 2026-12-21)
+
+New items from the ranked follow-up list. Items already tracked elsewhere are
+not repeated here: **accounts on the live site** stays in P1.5 (remaining:
+API hosting, real Google OAuth keys, mail provider); **online multiplayer**
+extends the P3 deferred "matchmaking/multiplayer persistence" line with the
+first concrete step below (F1).
+
+- [ ] **F1. Online multiplayer rooms on the accounts server.** Each player joins
+      from their own device; the server passes the turn. Biggest missing
+      feature, reuses accounts/sessions. Needs user decisions: hosting, room
+      size, reconnect rules. Blocked on user + hosting.
+- [x] **F2. Undo shot (take-back).** ✅ Done: `U` key and `UNDO — U` button in
+      the telemetry action row restore the last shot's state (all balls, turn, gates,
+      turns, medicating, chairs, event line). One level; unavailable while a ball
+      moves, on a win, while the handoff prompt or a Balls Touching choice is open, or
+      during a wrestling block. In party mode the previous shooter gets the handoff
+      prompt again after undo. Pure helpers `captureUndoState` / `restoreUndoState` /
+      `undoAvailable` / `takeUndo` in `src/game/game.ts`, `debugUndo` hooks,
+      6 tests in `tests/undo-shot.test.ts`.
+- [ ] **F3. Touch controls for phones and tablets.** Aim and shoot input for
+      touch screens. Needs user testing on a real device.
+- [ ] **F4. Course sharing.** Export/import a course file and open a course
+      from a share link (editor already saves/exports JSON).
+- [x] **F5. First-run tutorial.** ✅ Done: `#tutorial` overlay with four steps (aim,
+      charge and strike, hitting style, party handoff), NEXT/SKIP buttons, Esc/Enter/Space
+      keys, closes without charging a shot. Shown once on first play
+      (`wembly.tutorial.seen`); skipped under `navigator.webdriver` so smokes are not
+      blocked; HOW TO PLAY button in the telemetry card reopens it. Steps and safe
+      storage helpers in `src/game/tutorial.ts`.
+- [x] **F6. Sound and haptic feedback.** ✅ Done: `src/game/sound.ts` lazy WebAudio
+      beeps for strike, ball contact, handoff prompt and turn end, guarded vibration on
+      mobile; never throws when audio or vibration is missing. SOUND ON/OFF toggle in
+      the telemetry card persists in `wembly.sound`. Tests in
+      `tests/tutorial-sound.test.ts`.
+- [ ] **F7. Resume a solo game after reload.** Save the current solo run to
+      local storage and offer "Continue" (works signed out and offline).
+- [ ] **F8. Screenshot comparison in CI.** Reference screenshots of key views
+      (play, editor, HUD, party handoff) with a pixel tolerance.
+- [ ] **F9. Performance budget check.** Frame-time limit on a low-end profile
+      checked in CI.
+- [ ] **F10. Accessibility options.** Key remapping, reduced-motion switch,
+      colour-blind-safe player colours.
+- [ ] **F11. Replay and highlights.** Save each shot's start state and inputs,
+      then play it back alone or share it.
+- [ ] **F12. Challenge / course of the day mode.** Published courses with
+      target scores and star ratings; reuses editor + validation.
+
 ---
 
 ## Recovery runbook (per batch)
