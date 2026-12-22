@@ -437,8 +437,13 @@ first concrete step below (F1).
       6 tests in `tests/undo-shot.test.ts`.
 - [ ] **F3. Touch controls for phones and tablets.** Aim and shoot input for
       touch screens. Needs user testing on a real device.
-- [ ] **F4. Course sharing.** Export/import a course file and open a course
-      from a share link (editor already saves/exports JSON).
+- [x] **F4. Course sharing.** ✅ Done: the editor EXPORT JSON dialog downloads the
+      course file, its LOAD button imports a course file (schema-checked), and a
+      COPY SHARE LINK button builds a play link with the course encoded in the URL
+      hash (`#course=...`); the link box shows the URL when the clipboard is blocked.
+      Opening a share link starts the game on that course and keeps it as the
+      session draft, so BACK TO EDITOR and Test Play work. Pure helpers in
+      `src/game/share.ts`, tests in `tests/course-share.test.ts`.
 - [x] **F5. First-run tutorial.** ✅ Done: `#tutorial` overlay with four steps (aim,
       charge and strike, hitting style, party handoff), NEXT/SKIP buttons, Esc/Enter/Space
       keys, closes without charging a shot. Shown once on first play

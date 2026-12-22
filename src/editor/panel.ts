@@ -39,6 +39,7 @@ export interface EditorHost {
   brush(): 'none' | 'valley'
   setBrush(brush: 'none' | 'valley'): void
   saveCourse(): void
+  shareLink(): string
   testPlay(): void
   revert(): void
   log(message: string): void
@@ -79,8 +80,18 @@ export class EditorPanel {
   private readonly fileInput: HTMLInputElement
   private readonly exportModal: HTMLElement
   private readonly exportText: HTMLTextAreaElement
+  private readonly shareInput: HTMLInputElement
   private readonly messages: string[] = []
   private lastLog = ''
+
+  private copyText(text: string, okMessage: string, failMessage: string): void {
+    const clipboard = navigator.clipboard
+    if (!clipboard?.writeText) {
+      this.host.log(failMessage)
+      return
+    }
+    clipboard.writeText(text).then(() => this.host.log(okMessage), () => this.host.log(failMessage))
+  }
 
   constructor(private readonly host: EditorHost, container: HTMLElement) {
     this.root = document.createElement('div')
@@ -149,8 +160,10 @@ export class EditorPanel {
         <div class="ed-export-card">
           <div class="ed-label">EXPORTED COURSE JSON (wembly-course.json format)</div>
           <textarea id="ed-export-text" readonly spellcheck="false"></textarea>
+          <input id="ed-share-url" class="ed-share-url" type="text" readonly spellcheck="false" placeholder="Share link appears here" aria-label="Course share link" />
           <div class="ed-export-actions">
             <button data-act="copy-export">COPY TO CLIPBOARD</button>
+            <button data-act="share-link">COPY SHARE LINK</button>
             <button data-act="save-export">DOWNLOAD</button>
             <button data-act="close-export">CLOSE</button>
           </div>
@@ -166,6 +179,7 @@ export class EditorPanel {
     this.fileInput = this.root.querySelector('#ed-file') as HTMLInputElement
     this.exportModal = this.root.querySelector('#ed-export') as HTMLElement
     this.exportText = this.root.querySelector('#ed-export-text') as HTMLTextAreaElement
+    this.shareInput = this.root.querySelector('#ed-share-url') as HTMLInputElement
 
     this.root.addEventListener('click', event => this.onClick(event))
     this.root.addEventListener('change', event => this.onChange(event))
@@ -548,14 +562,19 @@ export class EditorPanel {
         break
       case 'export':
         this.exportText.value = this.host.state.doc ? JSON.stringify(state.doc, null, 2) : ''
+        this.shareInput.value = ''
         this.exportModal.classList.remove('hidden')
         break
       case 'copy-export':
-        navigator.clipboard
-          ?.writeText(this.exportText.value)
-          .then(() => this.host.log('Course JSON copied to clipboard.'))
-          .catch(() => this.host.log('Clipboard blocked — select the text and copy manually.'))
+        this.copyText(this.exportText.value, 'Course JSON copied to clipboard.', 'Clipboard blocked — select the text and copy manually.')
         break
+      case 'share-link': {
+        const url = this.host.shareLink()
+        this.shareInput.value = url
+        this.shareInput.select()
+        this.copyText(url, 'Share link copied — anyone with the link opens this course.', 'Clipboard blocked — copy the share link from the box.')
+        break
+      }
       case 'save-export':
         this.host.saveCourse()
         break

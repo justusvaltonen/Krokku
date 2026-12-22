@@ -59,6 +59,7 @@ import { EditorPanel } from './panel'
 import type { EditorHost } from './panel'
 import { validateRoute } from './validateRoute'
 import { createJumpIndicator, isJumpObject, jumpOverlayVisible, jumpThreshold, jumpThresholdLabel } from './jumpOverlay'
+import { buildShareUrl } from '../game/share'
 
 const ANGLED_FOCUS = new THREE.Vector3(0, 0, 0)
 const UP = new THREE.Vector3(0, 1, 0)
@@ -234,6 +235,10 @@ export class LevelEditor implements EditorHost {
   setBrush(brush: 'none' | 'valley'): void {
     this.brushMode = brush
     this.updateCursor()
+  }
+
+  shareLink(): string {
+    return buildShareUrl(this.state.doc, window.location)
   }
 
   saveCourse(): void {
