@@ -40,7 +40,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const ctx: AppContext = {
     db,
     config,
-    mailer: options.mailer ?? createMailer(config.mailMode),
+    mailer: options.mailer ?? createMailer(config),
     limiter: createRateLimiter(options.now ?? Date.now),
     fetchImpl: options.fetchImpl ?? ((url, init) => fetch(url, init)),
     now: options.now ?? Date.now,

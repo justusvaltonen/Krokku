@@ -8,6 +8,18 @@
 
 export type MailMode = 'log' | 'smtp'
 
+export interface SmtpConfig {
+  host: string
+  port: number
+  /** Implicit TLS (port 465). Plain connections still upgrade with STARTTLS when offered. */
+  secure: boolean
+  /** Empty when the relay needs no login (local test servers). */
+  user: string
+  pass: string
+  /** Sender address, for example `Wembly <no-reset@example.com>`. */
+  from: string
+}
+
 export interface RateLimits {
   /** Registration attempts per IP per minute. */
   register: number
@@ -22,6 +34,8 @@ export interface RateLimits {
 }
 
 export interface ServerConfig {
+  /** Listen address: 127.0.0.1 keeps it local; 0.0.0.0 accepts other machines. */
+  host: string
   port: number
   /** SQLite file path ('memory: ':memory: for tests). */
   dbPath: string
@@ -33,6 +47,8 @@ export interface ServerConfig {
   admin: { email: string; username: string; password: string } | null
   google: { clientId: string; clientSecret: string } | null
   mailMode: MailMode
+  /** SMTP relay settings; null unless MAIL_MODE=smtp. */
+  smtp: SmtpConfig | null
   rateLimits: RateLimits
 }
 
@@ -54,7 +70,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const clientId = str(env.GOOGLE_CLIENT_ID)
   const clientSecret = str(env.GOOGLE_CLIENT_SECRET)
 
+  const mailMode: MailMode = str(env.MAIL_MODE) === 'smtp' ? 'smtp' : 'log'
+  const mailHost = str(env.MAIL_HOST)
+  const mailPort = int(env.MAIL_PORT, 587)
+  const secureRaw = str(env.MAIL_SECURE).toLowerCase()
+  const mailSecure = secureRaw ? ['1', 'true', 'yes', 'on'].includes(secureRaw) : mailPort === 465
+  const mailUser = str(env.MAIL_USER)
+  const mailPass = str(env.MAIL_PASS)
+  const mailFrom = str(env.MAIL_FROM)
+  let smtp: SmtpConfig | null = null
+  if (mailMode === 'smtp') {
+    if (!mailHost) throw new Error('MAIL_MODE=smtp needs MAIL_HOST (the SMTP relay address).')
+    if (!mailFrom) throw new Error('MAIL_MODE=smtp needs MAIL_FROM (the sender address).')
+    if (Boolean(mailUser) !== Boolean(mailPass)) {
+      throw new Error('MAIL_USER and MAIL_PASS must be set together, or both left empty.')
+    }
+    smtp = { host: mailHost, port: mailPort, secure: mailSecure, user: mailUser, pass: mailPass, from: mailFrom }
+  }
+
   return {
+    host: str(env.HOST) || '127.0.0.1',
     port: Number(str(env.PORT)) || 8787,
     dbPath: str(env.DB_PATH) || 'server/data/wembly.db',
     appOrigin: str(env.APP_ORIGIN) || 'http://localhost:5173',
@@ -62,7 +97,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     secureCookies: production,
     admin: adminEmail && adminPassword ? { email: adminEmail, username: str(env.ADMIN_USERNAME) || 'admin', password: adminPassword } : null,
     google: clientId && clientSecret ? { clientId, clientSecret } : null,
-    mailMode: str(env.MAIL_MODE) === 'smtp' ? 'smtp' : 'log',
+    mailMode,
+    smtp,
     rateLimits: {
       register: int(env.RATE_REGISTER, 5),
       login: int(env.RATE_LOGIN, 10),

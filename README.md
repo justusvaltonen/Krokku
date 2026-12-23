@@ -79,10 +79,16 @@ The preview server must use `127.0.0.1`; do not expose a dev server to a network
 
 ## Accounts server
 
-The accounts server is local only. Copy `server/.env.example` to `server/.env` and
+The accounts server is local by default. Copy `server/.env.example` to `server/.env` and
 fill in the values. In development, reset links go to the server log (`MAIL_MODE=log`).
-Google sign-in is optional and stays off until both Google keys are set. The game
-still works offline when the server is absent.
+Set `MAIL_MODE=smtp` with `MAIL_HOST`/`MAIL_PORT`/`MAIL_FROM` (and `MAIL_USER`/`MAIL_PASS`
+when the relay needs a login) to send reset mail for real. `HOST` sets the listen
+address (default `127.0.0.1`). Google sign-in is optional and stays off until both
+Google keys are set. The game still works offline when the server is absent.
+
+After a deploy, check the server with `pnpm health <origin>` (or
+`node scripts/health.mjs <origin> --retries 10 --delay 3`). It calls `GET /api/health`
+and exits 0 only when the server answers ok.
 
 ## Checks before you commit
 

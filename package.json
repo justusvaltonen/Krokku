@@ -13,6 +13,7 @@
     "smokes": "node run-smokes.mjs",
     "check-shared": "node scripts/check-shared-sync.mjs",
     "verify": "npm run typecheck && npm run test && npm run build && npm run smokes",
+    "health": "node scripts/health.mjs",
     "server": "tsx server/index.ts",
     "server:dev": "tsx watch server/index.ts"
   },

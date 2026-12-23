@@ -26,11 +26,11 @@ async function main(): Promise<void> {
 
   const config = loadConfig()
   const db = openDb(config.dbPath)
-  const app = await buildApp({ db, config, mailer: createMailer(config.mailMode), logger: { level: 'info' } })
+  const app = await buildApp({ db, config, mailer: createMailer(config), logger: { level: 'info' } })
 
-  await app.listen({ port: config.port, host: '127.0.0.1' })
+  await app.listen({ port: config.port, host: config.host })
   app.log.info(
-    `wembly server ready → http://127.0.0.1:${config.port} (db=${config.dbPath}, google=${config.google ? 'on' : 'off'}, mail=${config.mailMode}, admin=${config.admin ? 'seeded' : 'no seed'})`,
+    `wembly server ready → http://${config.host}:${config.port} (db=${config.dbPath}, google=${config.google ? 'on' : 'off'}, mail=${config.mailMode}, admin=${config.admin ? 'seeded' : 'no seed'})`,
   )
 
   const shutdown = async (): Promise<void> => {
