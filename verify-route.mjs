@@ -8,6 +8,7 @@
  * Zero console/page/HTTP errors required throughout.
  */
 import { chromium } from 'playwright'
+import { startGame } from './smoke-menu.mjs'
 
 const BASE = process.env.URL || 'http://127.0.0.1:4100'
 const SHOTS = 'shots-verify'
@@ -126,6 +127,7 @@ check(card.includes('ROUTE OPEN'), `route revalidates to OPEN after deletion (${
 // --- 6. Test Play now launches --------------------------------------------
 await page.click('[data-act="play"]')
 await page.waitForFunction(() => window.location.search.includes('mode=play'), null, { timeout: 8000 })
+await startGame(page)
 await page.waitForTimeout(1200) // let the game boot
 const playState = await page.evaluate(() => ({
   search: window.location.search,

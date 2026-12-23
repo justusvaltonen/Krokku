@@ -21,6 +21,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { startGame } from './smoke-menu.mjs'
 
 const API_PORT = 8891
 const WEB_PORT = 5601 // outside Windows' excluded TCP ranges (5141–5240 etc.)
@@ -179,6 +180,7 @@ try {
   // --- 0. signed-out chrome ---------------------------------------------------
   await page.goto(`${WEB}/`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#account-open', { timeout: 15000 })
+  await startGame(page)
   check((await buttonText()).includes('SIGN IN'), 'account button reads SIGN IN when signed out')
   await openAccount()
   check((await page.locator('#account-title').innerText()).includes('SIGN IN'), 'modal opens on SIGN IN')
@@ -223,6 +225,7 @@ try {
   // Session cookie survives a full reload (server-side session, not memory).
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#account-open')
+  await startGame(page)
   await page.waitForFunction(name => (document.querySelector('#account-open')?.textContent ?? '').includes(name), newPlayer, { timeout: 8000 })
   check(true, 'session persists across a page reload')
 
@@ -336,7 +339,16 @@ try {
   await page.waitForFunction(() => document.querySelector('#account-msg')?.textContent?.includes('Saved'), null, { timeout: 8000 })
   void beforeDelete
   await page.click('.acct-list li:first-child [data-load]')
-  await page.waitForFunction(() => window.__wembly !== undefined, null, { timeout: 15000 })
+  // LOAD reloads player mode: wait for the new document's title screen, then START.
+  await page.waitForFunction(
+    () => {
+      const menu = document.getElementById('main-menu')
+      return !!window.__wembly && !!menu && !menu.classList.contains('hidden')
+    },
+    null,
+    { timeout: 15000 },
+  )
+  await startGame(page)
   await page.waitForSelector('#status', { timeout: 8000 })
   check(true, 'LOAD brings the server draft back into the running game')
   await openAccount()

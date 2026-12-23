@@ -17,6 +17,7 @@
  */
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { startGame } from './smoke-menu.mjs'
 
 const BASE = process.env.URL || 'http://127.0.0.1:4100'
 const SHOTS = 'shots-verify'
@@ -95,6 +96,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
 await page.goto(BASE, { waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.__wembly, null, { timeout: 15000 })
+await startGame(page)
 await page.waitForTimeout(600)
 
 // --- 0. solo by default; P picks the party size -----------------------------

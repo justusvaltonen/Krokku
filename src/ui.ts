@@ -86,6 +86,19 @@ export function setUi(): void {
       </section>
     </main>
     <footer class="legend"><span class="dot gold"></span> gates <span class="dot red"></span> player balls <span class="dot blue"></span> sacred bicycle <span class="dot coral"></span> movable chair</footer>
+    <div id="main-menu" class="main-menu" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+      <div class="menu-card">
+        <div class="eyebrow">WOBBLY BACKYARD CROQUET</div>
+        <h1 id="menu-title">WEMBLY</h1>
+        <p class="menu-note">Aim the mallet. Strike the ball. Pass every gate.</p>
+        <div class="menu-actions">
+          <button id="menu-start" class="primary" type="button">START GAME</button>
+          <button id="menu-party" type="button">PARTY SIZE: 1 PLAYER</button>
+          <button id="menu-how" type="button">HOW TO PLAY</button>
+          <button id="menu-editor" type="button">LEVEL EDITOR</button>
+        </div>
+      </div>
+    </div>
     <div id="wrestling" class="wrestling hidden" role="status" aria-live="polite">
       <div class="wrestling-head">WRESTLING AT THE BIG TREE</div>
       <div id="wrestling-variant"></div>

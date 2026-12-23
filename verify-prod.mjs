@@ -5,6 +5,7 @@
 // Usage: WEMBLY_PORT=4100 pnpm preview &  URL=http://127.0.0.1:4100 node verify-prod.mjs
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { startGame } from './smoke-menu.mjs'
 
 const url = process.env.URL ?? 'http://127.0.0.1:4100'
 const out = process.env.SHOTS_DIR ?? 'shots-verify'
@@ -27,6 +28,7 @@ const fail = async msg => {
 // 1. Player mode: HUD present, ball position, then a real charged shot.
 await page.goto(url)
 await page.waitForSelector('#turns', { timeout: 30_000 })
+await startGame(page)
 await page.waitForTimeout(1200)
 const before = await page.evaluate(() => {
   const el = document.getElementById('turns')

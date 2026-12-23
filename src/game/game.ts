@@ -279,6 +279,8 @@ export class WemblyGame {
   private activeIndex = 0
   /** Party size 1..roster size: the first N roster players play. Default 1 = solo game. */
   private partySize = 1
+  /** True while the title screen covers the game; game keys are ignored. */
+  menuOpen = true
   /** Identity (colours + name) of the player whose club is out on the course. */
   private identity: ClubIdentity = clubIdentity()
   private readonly aimLine: THREE.Line
@@ -330,6 +332,7 @@ export class WemblyGame {
   private readonly stylePreview = $('style-preview')
   private readonly styleBtn = $('style-cycle')
   private readonly partyBtn = $('party-cycle')
+  private readonly menuPartyBtn = $('menu-party')
   private readonly scoreboardEl = $('scoreboard')
   private readonly scoreRowsEl = $('score-rows')
   private readonly controlsToggle = $('controls-toggle')
@@ -520,7 +523,6 @@ export class WemblyGame {
     this.loop = new GameLoop({ step: step => this.step(step), render: (_alpha, delta) => this.renderFrame(delta) })
     this.event('Wembly is ready. Find the line, then take the shot.')
     this.loop.start()
-    this.initTutorial()
     this.initResume()
     this.syncSoundButton()
     // Debug handle for browser smoke tests (read-only snapshots via debugState).
@@ -783,6 +785,7 @@ export class WemblyGame {
     ball: { x: number; z: number }
     aimAngle: number
     turns: number
+    menuOpen: boolean
     gates: { cleared: number; total: number }
     won: boolean
     winnerId: string | null
@@ -826,6 +829,7 @@ export class WemblyGame {
       ball: { x: this.ball.position.x, z: this.ball.position.z },
       aimAngle: this.angle,
       turns: this.turns,
+      menuOpen: this.menuOpen,
       gates: { cleared: this.currentGate, total: this.gates.length },
       won: this.won,
       winnerId: this.winnerId,
@@ -1680,6 +1684,7 @@ export class WemblyGame {
         }
         return
       }
+      if (this.menuOpen) return
       if (event.code === 'ArrowLeft' || event.code === 'KeyA') this.angle -= event.shiftKey ? 0.01 : 0.045
       if (event.code === 'ArrowRight' || event.code === 'KeyD') this.angle += event.shiftKey ? 0.01 : 0.045
       if (event.code === 'ArrowUp' || event.code === 'KeyW') this.handleHeight = Math.min(1.1, this.handleHeight + (event.shiftKey ? 0.01 : 0.05))
@@ -1733,7 +1738,7 @@ export class WemblyGame {
       if (event.code === 'KeyY' && !this.luckModal.classList.contains('hidden')) this.closeLuckshot(true)
     })
     this.renderer.domElement.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || this.shotInMotion || this.won || this.striking || this.handoff || this.tutorialOpen || !this.luckModal.classList.contains('hidden')) return
+      if (event.button !== 0 || this.shotInMotion || this.won || this.striking || this.handoff || this.tutorialOpen || this.menuOpen || !this.luckModal.classList.contains('hidden')) return
       if (this.refuseBlockedShot()) return
       this.charging = true
       this.power = 0
@@ -1806,7 +1811,19 @@ export class WemblyGame {
     })
   }
 
-  // --- first-run tutorial + sound (F5, F6) ---------------------------------
+  // --- title screen, first-run tutorial, sound ------------------------------
+
+  /** Title screen START: hide the menu and show the first-run tutorial if needed. */
+  startFromMenu(): void {
+    if (!this.menuOpen) return
+    this.menuOpen = false
+    this.initTutorial()
+  }
+
+  /** Title screen HOW TO PLAY: open the tutorial walkthrough over the menu. */
+  openHowToPlay(): void {
+    this.openTutorial(0)
+  }
 
   /** Show the tutorial on a real first play (not under automation/smokes). */
   private initTutorial(): void {
@@ -1901,13 +1918,14 @@ export class WemblyGame {
   private setPartySize(size: number): void {
     const next = Math.max(1, Math.min(ROSTER.length, Math.floor(Number.isFinite(size) ? size : 1)))
     this.partySize = next
+    this.menuPartyBtn.textContent = `PARTY SIZE: ${next} PLAYER${next === 1 ? '' : 'S'}`
     this.restart()
     const names = ROSTER.slice(0, next).map(p => p.name).join(', ')
     this.event(`Party size: ${next} player${next === 1 ? '' : 's'} — ${names}.`)
   }
 
-  /** P / HUD button: cycle the party size 1 → 2 → … → roster size → 1. */
-  private cyclePartySize(): void {
+  /** P / HUD button / title screen: cycle the party size 1 → 2 → … → roster size → 1. */
+  cyclePartySize(): void {
     if (this.shotInMotion || this.striking || this.touchingChoice || this.won) {
       this.event('Finish the current shot before changing the party size.')
       return

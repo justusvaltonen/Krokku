@@ -4,6 +4,12 @@ Session topic: **Croquette game collaboration with Manus**.
 Compiled 2026-10-13 after the daily build failed.
 
 ## Progress log (local rebuild — Freebuff)
+- ✅ **Simple main menu (title screen)** — `#main-menu` overlay in `src/ui.ts` (WEMBLY title,
+  START GAME, PARTY SIZE 1–6, HOW TO PLAY, LEVEL EDITOR); styles in `src/styles/main.css`.
+  `src/main.ts` wires the buttons; `src/game/game.ts` ignores game keys while the menu is open
+  (`menuOpen`), cycles the party from the title screen, opens the tutorial over the menu, and
+  shows the first-run tutorial only after START. Smokes dismiss the title screen through
+  `smoke-menu.mjs`; new browser smoke [verify-menu.mjs](verify-menu.mjs) covers the menu.
 - ✅ **MMA-Mike playable character** — sixth roster entry (`mma-mike`, colour `#d8342c`) in
   `src/game/club.ts`; pure profile in `src/game/mmaMike.ts` (ripped torso, MMA shorts,
   Rambo headband, MMA gloves; ringside entrance music collection: Sandstorm — Darude,

@@ -35,6 +35,8 @@ function draftCourse(): WemblyCourse | null {
 
 const canvas = document.getElementById('game') as HTMLCanvasElement
 const mode = new URLSearchParams(window.location.search).get('mode')
+// Read before initAccount() strips the reset query from the URL.
+const resetLink = new URLSearchParams(window.location.search).has('reset')
 
 // F4: a share link carries the course in the URL hash. Store it as the session
 // draft so Test Play, BACK TO EDITOR and reloads keep the shared course, then
@@ -67,16 +69,31 @@ if (mode === 'editor') {
   // Account panel: login/register/forgot/reset, sync status, records + drafts.
   initAccount(game)
 
+  const openEditor = (): void => {
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(course))
+    } catch {
+      /* editor falls back to the bundled course */
+    }
+    window.location.search = '?mode=editor'
+  }
   const open = document.getElementById('open-editor')
-  if (open) {
-    open.addEventListener('click', () => {
-      try {
-        sessionStorage.setItem(DRAFT_KEY, JSON.stringify(course))
-      } catch {
-        /* editor falls back to the bundled course */
-      }
-      window.location.search = '?mode=editor'
-    })
+  if (open) open.addEventListener('click', openEditor)
+
+  // Title screen: START, party size, HOW TO PLAY, editor entry.
+  const menu = document.getElementById('main-menu')
+  document.getElementById('menu-start')?.addEventListener('click', () => {
+    menu?.classList.add('hidden')
+    game.startFromMenu()
+  })
+  document.getElementById('menu-party')?.addEventListener('click', () => game.cyclePartySize())
+  document.getElementById('menu-how')?.addEventListener('click', () => game.openHowToPlay())
+  document.getElementById('menu-editor')?.addEventListener('click', openEditor)
+
+  // A password reset link opens the account form directly, without the title screen.
+  if (resetLink) {
+    menu?.classList.add('hidden')
+    game.menuOpen = false
   }
   const back = document.getElementById('back-editor')
   if (back) {

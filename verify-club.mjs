@@ -9,6 +9,7 @@
  * Zero console/page/HTTP errors required throughout.
  */
 import { chromium } from 'playwright'
+import { startGame } from './smoke-menu.mjs'
 
 const BASE = process.env.URL || 'http://127.0.0.1:4100'
 const SHOTS = 'shots-verify'
@@ -31,6 +32,7 @@ page.on('response', r => {
 
 await page.goto(BASE, { waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.__wembly, null, { timeout: 15000 })
+await startGame(page)
 
 // --- 1. HUD nameplate ------------------------------------------------------
 const plate = await page.evaluate(() => {

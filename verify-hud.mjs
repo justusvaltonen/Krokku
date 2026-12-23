@@ -14,6 +14,7 @@
  */
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { startGame } from './smoke-menu.mjs'
 
 const BASE = process.env.URL || 'http://127.0.0.1:4100'
 const SHOTS = 'shots-verify'
@@ -49,6 +50,7 @@ page.on('response', r => {
 
 await page.goto(BASE, { waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.__wembly, null, { timeout: 15000 })
+await startGame(page)
 await page.waitForTimeout(500)
 
 // Five-player party through the real key path; dismiss the handoff prompt.

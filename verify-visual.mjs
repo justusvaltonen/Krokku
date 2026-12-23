@@ -20,6 +20,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { startGame } from './smoke-menu.mjs'
 
 const BASE = process.env.URL || 'http://127.0.0.1:4100'
 const PLATFORM = process.platform
@@ -164,6 +165,7 @@ const VIEWS = [
       const page = await openPage('/?mode=play')
       await page.waitForSelector('#turns', { timeout: 30_000 })
       await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
+      await startGame(page)
       await prepareShot(page)
       return page
     },
@@ -184,6 +186,7 @@ const VIEWS = [
       const page = await openPage('/?mode=play')
       await page.waitForSelector('#turns', { timeout: 30_000 })
       await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
+      await startGame(page)
       for (let i = 0; i < 4; i += 1) {
         await page.keyboard.press('KeyP')
         await page.waitForTimeout(120)
@@ -203,6 +206,7 @@ const VIEWS = [
       const page = await openPage('/?mode=play')
       await page.waitForSelector('#turns', { timeout: 30_000 })
       await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
+      await startGame(page)
       await page.keyboard.press('KeyP')
       await page.waitForSelector('#handoff:not(.hidden)', { timeout: 10_000 })
       await prepareShot(page)
@@ -215,6 +219,7 @@ const VIEWS = [
       const page = await openPage('/?mode=play')
       await page.waitForSelector('#turns', { timeout: 30_000 })
       await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
+      await startGame(page)
       // The first-run tutorial is skipped under automation, so open it directly.
       await page.evaluate(() => window.__wembly.debugTutorial.open())
       await page.waitForSelector('#tutorial:not(.hidden)', { timeout: 10_000 })
@@ -228,6 +233,7 @@ const VIEWS = [
       const page = await openPage('/?mode=play')
       await page.waitForSelector('#turns', { timeout: 30_000 })
       await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
+      await startGame(page)
       // Finish the game through the real finish path (COURSE COMPLETE state).
       const finished = await page.evaluate(() => window.__wembly.debugParty.finish())
       if (!finished) throw new Error('finish hook refused')
@@ -242,6 +248,7 @@ const VIEWS = [
       const page = await openPage('/?mode=play')
       await page.waitForSelector('#turns', { timeout: 30_000 })
       await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
+      await startGame(page)
       await page.keyboard.press('KeyP')
       await page.waitForFunction(() => window.__wembly.debugState().party.size === 2, null, { timeout: 10_000 })
       if (await page.locator('#handoff').isVisible()) {

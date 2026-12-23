@@ -22,6 +22,7 @@
  */
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { startGame } from './smoke-menu.mjs'
 
 const BASE = process.env.URL || 'http://127.0.0.1:4100'
 const SHOTS = 'shots-verify'
@@ -179,6 +180,7 @@ await Promise.all([
   page.click('[data-act="play"]'),
 ])
 await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30000 })
+await startGame(page)
 await page.waitForTimeout(1200)
 
 const runtime = await obstacles()

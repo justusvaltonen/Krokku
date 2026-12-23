@@ -4,6 +4,7 @@
 // modes, and fails on any console error. Outputs to ./shots/.
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { startGame } from './smoke-menu.mjs'
 
 const url = process.env.URL ?? 'http://127.0.0.1:4100'
 const out = process.env.SHOTS_DIR ?? 'shots-verify'
@@ -50,6 +51,7 @@ await Promise.all([
   page.evaluate(() => window.__wemblyEditor.testPlay()),
 ])
 await page.waitForSelector('#turns', { timeout: 30_000 })
+await startGame(page)
 await page.waitForTimeout(1500)
 await page.screenshot({ path: `${out}/play-with-trees.png` })
 const hud = await page.textContent('#gate')
