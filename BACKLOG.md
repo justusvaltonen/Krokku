@@ -457,8 +457,9 @@ first concrete step below (F1).
       prompt again after undo. Pure helpers `captureUndoState` / `restoreUndoState` /
       `undoAvailable` / `takeUndo` in `src/game/game.ts`, `debugUndo` hooks,
       6 tests in `tests/undo-shot.test.ts`.
-- [ ] **F3. Touch controls for phones and tablets.** Aim and shoot input for
-      touch screens. Needs user testing on a real device.
+- [ ] **F3. Touch controls for phones and tablets.** First pass: aim, handle height and
+      hold-to-strike. `verify-touch-controls.mjs` covers phone emulation; a full solo round
+      on a real device is still needed.
 - [x] **F4. Course sharing.** ✅ Done: the editor EXPORT JSON dialog downloads the
       course file, its LOAD button imports a course file (schema-checked), and a
       COPY SHARE LINK button builds a play link with the course encoded in the URL

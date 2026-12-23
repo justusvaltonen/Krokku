@@ -35,6 +35,8 @@ versions. Keys `1` to `5` switch versions; `Space` pauses and `R` restarts.
 
 ## Controls (play mode)
 
+On touch screens, tap ←/→ to aim and ↓/↑ for handle height. Hold **Hold to strike** to charge, then lift your finger to swing.
+
 - `←` `→` or `A` `D` aim; `↑` `↓` or `W` `S` handle height (hold Shift for fine steps)
 - `Space` hold to wind the mallet, release to swing
 - `H` cycle hitting style; `V` elevation vectors on/off
