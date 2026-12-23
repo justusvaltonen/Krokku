@@ -258,10 +258,13 @@ const VIEWS = [
         timeout: 10_000,
       })
       // Scroll the HUD column to the bottom so the prompt line in the event
-      // readout (the Extra shot / Newton cradle choice) is in the shot.
+      // readout (the Extra shot / Newton cradle choice) is in the shot. Hide
+      // the scrollbar so its width (classic vs overlay) cannot change the layout.
       await page.evaluate(() => {
         const hud = document.querySelector('.hud')
-        if (hud) hud.scrollTop = hud.scrollHeight
+        if (!hud) return
+        hud.style.overflowY = 'hidden'
+        hud.scrollTop = hud.scrollHeight
       })
       await prepareShot(page)
       return page
