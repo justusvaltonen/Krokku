@@ -23,6 +23,9 @@ server/data/
 
 # Binary media and documents (design sheets, videos, archives, PDFs, fonts)
 *.png
+# Visual regression references (F8) are source, not artefacts
+!tests/visual/*.png
+!tests/visual/*/*.png
 *.jpg
 *.jpeg
 *.mp4

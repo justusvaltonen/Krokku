@@ -51,3 +51,11 @@ jobs:
       - name: Browser smokes
         run: pnpm smokes
         timeout-minutes: 15
+
+      - name: Upload visual mismatch shots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-shots
+          path: shots-verify/visual-*.png
+          if-no-files-found: ignore

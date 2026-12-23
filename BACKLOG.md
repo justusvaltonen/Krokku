@@ -128,7 +128,11 @@ the per-smoke list, ports and manual usage.
 
 ## P0 — Lost work, must be rebuilt (from the failed task)
 
-### B1. Wembly Level Editor milestone ✅ implemented locally (not deployed)
+All P0 batches (B1–B11) are done and live with the static game on GitHub Pages
+(see the progress log). The old Manus checkpoint / redeploy / mirror steps are
+retired and removed from the batch notes below.
+
+### B1. Wembly Level Editor milestone ✅ implemented — live on GitHub Pages
 Source: task prompt, [Manus task ZV8o](https://manus.im/app/ZV8o7LgMZq7TUMgAB2DLjw).
 - [x] Desktop-first in-game editor: 3D viewport, top-down/angled/player cameras, drag-drop
       palette, move/rotate/scale, grid snapping, terrain/valley editing, ordered gates,
@@ -138,14 +142,12 @@ Source: task prompt, [Manus task ZV8o](https://manus.im/app/ZV8o7LgMZq7TUMgAB2DL
 - [x] Seeded generated elevations; SHOW FIELD FORCES overlay with noisy animated arrows;
       true forces visible only in editor Test mode.
 - [x] Chair bug regression test: hit moves chair once, then stable (no teleport, NaN, drift).
-- ⏳ Remaining: checkpoint + redeploy + `manus-deploy-YYYY-MM-DD/` re-copy (runbook steps).
 
-### B2. Nap-Man obstacle ✅ implemented locally (not deployed)
+### B2. Nap-Man obstacle ✅ implemented — live on GitHub Pages
 - [x] Fixed, non-violent sleeping obstacle: soft deflection, speed loss, breathing/snore
       feedback, editor properties per spec.
-- ⏳ Remaining: checkpoint + redeploy + `manus-deploy-YYYY-MM-DD/` re-copy (runbook steps).
 
-### B3. Four tree obstacle types ✅ implemented locally (not deployed)
+### B3. Four tree obstacle types ✅ implemented — live on GitHub Pages
 - [x] `fallen-tree` (fixed log, blocks rolling), `fallen-tree-with-jump` (low log with
       explicit exported jump-clearance metadata), `big-tree` (immovable, broad radius),
       `small-tree` (immovable, smaller radius) — all in palette/registry with placeholder
@@ -153,18 +155,16 @@ Source: task prompt, [Manus task ZV8o](https://manus.im/app/ZV8o7LgMZq7TUMgAB2DL
       Test Play compatibility.
 - [x] Deterministic tests: registry presence, serialization round-trips, fixed/movable/
       jumpable flags, collision metadata.
-- ⏳ Remaining: checkpoint + redeploy + `manus-deploy-YYYY-MM-DD/` re-copy (runbook steps).
 
-### B4. Trees in core gameplay loop ✅ implemented locally (not deployed)
+### B4. Trees in core gameplay loop ✅ implemented — live on GitHub Pages
 - [x] Tree collision/deflection rules in core loop; stable post-collision velocity; no NaN
       or accumulated movement; `fallen-tree-with-jump` clears only at/above threshold.
 - [x] Editor Test Play uses the same collision rules and serialized metadata as core loop
       (one registry feeds both; `collide.ts` `resolveObstacle` gained an optional
       `clearance` — ball bottom ≥ obstacle ground + threshold ⇒ sails over untouched).
 - [x] Tests: below-threshold collision, at/above-threshold clearance, stability (+ fuzz).
-- ⏳ Remaining: checkpoint + redeploy + `manus-deploy-YYYY-MM-DD/` re-copy (runbook steps).
 
-### B5. Full-club turn presentation ✅ implemented locally (not deployed)
+### B5. Full-club turn presentation ✅ implemented — live on GitHub Pages
 - [x] Active player's complete club — grip, shaft with accent ring, mallet head with an
       identity marker band — rendered through aim/charge/swing. Identity data:
       [src/game/club.ts](src/game/club.ts) (pure: roster + colour derivation, no Three/DOM);
@@ -181,9 +181,8 @@ Source: task prompt, [Manus task ZV8o](https://manus.im/app/ZV8o7LgMZq7TUMgAB2DL
       browser smoke [verify-club.mjs](verify-club.mjs) (20/20 checks: nameplate colours,
       stowed roster, windup → drive-through across the whole swing, shot launch/settle,
       zero console/page/HTTP errors; screenshots in [shots-verify/](shots-verify)).
-- [ ] Remaining: checkpoint + redeploy + `manus-deploy-YYYY-MM-DD/` re-copy (runbook).
 
-### B6. Tree placement path validation ✅ implemented locally (not deployed)
+### B6. Tree placement path validation ✅ implemented — live on GitHub Pages
 Source: [backlog-sources/batch-path-validation.txt](backlog-sources/batch-path-validation.txt).
 - [x] Editor validation: do placed trees block every viable route pentagram → ordered gates →
       finish stick? Implemented as grid **reachability** (not straight-line): ball-centre
@@ -205,7 +204,7 @@ Source: [backlog-sources/batch-path-validation.txt](backlog-sources/batch-path-v
       placements, revalidation after move/delete → [tests/validate-route.test.ts](tests/validate-route.test.ts)
       (13 tests; bundled default course asserted OPEN — no false blocks).
 
-### B7. Jump-clearance visualization ✅ implemented locally (not deployed)
+### B7. Jump-clearance visualization ✅ implemented — live on GitHub Pages
 Source: same file as B6.
 - [x] Selected `fallen-tree-with-jump` shows translucent vertical clearance indicator from
       ground to exact threshold; numeric label in editor units; synced with inspector,
@@ -224,7 +223,7 @@ Source: same file as B6.
       (12 tests); browser smoke [verify-jump.mjs](verify-jump.mjs) (19 checks, 0 errors,
       screenshots in `shots-verify/jump-*.png`).
 
-### B8. Wrestling simulation near Big Tree (Test Play) ✅ implemented locally (not deployed)
+### B8. Wrestling simulation near Big Tree (Test Play) ✅ implemented — live on GitHub Pages
 Source: [backlog-sources/batch-validation-sim.txt](backlog-sources/batch-validation-sim.txt) §B.
 - [x] Deterministic fixture: Ukko + Garden Hippy near immovable `big-tree`; both trigger
       variants (both players / Garden Hippy watering); injected rolls force trigger/no-trigger.
@@ -246,7 +245,7 @@ Source: [backlog-sources/batch-validation-sim.txt](backlog-sources/batch-validat
       browser smoke [verify-wrestling.mjs](verify-wrestling.mjs) (39 checks, 0 errors,
       real shot settles and advances the round; screenshots `shots-verify/wrestling-*.png`).
 
-### B9. Blocked-course validation fixture test ✅ implemented locally (not deployed)
+### B9. Blocked-course validation fixture test ✅ implemented — live on GitHub Pages
 Source: same file as B8 §A.
 - [x] Fixture where trees fully block every path (sealed wall spanning the field, 4 m
       spacing); validation reports blocked-course error with object IDs/types + segment;
@@ -257,7 +256,7 @@ Source: same file as B8 §A.
 - [x] Move/delete one blocking tree → fixture becomes valid. Automated in the same test
       file; visible in the smoke run (wall removed → ROUTE OPEN → Test Play boots).
 
-### B10. Illustrated hitting styles ✅ implemented locally (not deployed)
+### B10. Illustrated hitting styles ✅ implemented — live on GitHub Pages
 Source: same file as B8 §D.
 - [x] Typed style registry + selection/preview UI + full active-player club animation for:
       `one-hand`, `between-legs`, `between-legs-reversed`, `golf-putt`, `whipping`.
@@ -281,7 +280,7 @@ Source: same file as B8 §D.
       registry completeness, reversed-style identity/mirroring, preview selection,
       colour propagation, bounded deterministic modifiers, shot-rule compatibility).
 
-### B11. Deterministic hitting-style simulation (the step that crashed the build) ✅ implemented locally (not deployed)
+### B11. Deterministic hitting-style simulation (the step that crashed the build) ✅ implemented — live on GitHub Pages
 Source: final task prompt.
 - [x] For each of the five styles: style registry/pose selection, full visible club with
       identity colours, bounded finite shot, tree collisions still apply,
@@ -324,8 +323,9 @@ Deployed bundle already contains the Manus login panel; remaining items:
 - [x] Additive deterministic DB migrations + unauthenticated health endpoint verified.
       ✅ Done by P1.5 (local): `schema_migrations` additive runner + `GET /api/health`,
       tested in `tests/server/` (migrations).
-- [ ] Local copy note: login will 404/403 offline ([manus-deploy-2026-10-13](manus-deploy-2026-10-13/))
-      — expected; test auth against the live Manus deployment, not the static copy.
+- [x] Static-copy limitation: the GitHub Pages build has no accounts server, so login
+      stays offline there (expected). Auth is tested against a local server (`pnpm server`
+      and `verify-auth.mjs`); the live site needs the API host from P1.5.
 - [x] Character loop: canonical roster note = Generic Croquet Player, REST-API, CrazyJew666,
       Ukko, Garden Hippy; BearB/Tsihh/Barrel/ExtraTC/Keinonen/Spede/CheapBeer listed as
       planned fictional resources, not characters. ✅ Canonical five pinned as
@@ -338,7 +338,7 @@ Deployed bundle already contains the Manus login panel; remaining items:
       ✅ Done with B8: [tests/wrestling.test.ts](tests/wrestling.test.ts) pins the 7/10=70%
       boundary, self-vote exclusion, and per-round DQ reset.
 
-## P1.5 — Server-side accounts & saved state ✅ implemented locally (not deployed)
+## P1.5 — Server-side accounts & saved state ✅ implemented locally (server not hosted yet)
 Source: user request 2026-10-17 (supersedes the old `accounts-todo.txt` line "Use Manus OAuth;
 do not build a separate email/password provider" — the user explicitly asked for Google **or**
 username/password plus password recovery).
@@ -378,10 +378,8 @@ username/password plus password recovery).
 - [x] Tests: [tests/server/](tests/server/) — **55 tests** across auth/reset/google/state/
       admin/migrations; browser smoke [verify-auth.mjs](verify-auth.mjs) **38/38, 0 errors**
       (spawns its own isolated API + Vite), screenshots `shots-verify/auth-*.png`.
-- ⏳ Remaining: API hosting decision (against the standing B1–B11 redeploy), real Google
-      OAuth credentials + exact redirect registration, an SMTP/API mail provider (the
-      MAIL_MODE seam is ready), production APP_ORIGIN/NODE_ENV, and the checkpoint+redeploy
-      runbook.
+- ⏳ Remaining: API hosting, real Google OAuth credentials + exact redirect registration,
+      an SMTP/API mail provider (MAIL_MODE seam is ready) and production APP_ORIGIN/NODE_ENV.
 
 ## P2 — Older known issues (from original task feedback, pre-failure)
 - [ ] Store: "Didn't find the store" — in-game store (piuha currency, Gamblers Addiction
@@ -391,7 +389,7 @@ username/password plus password recovery).
       (editor → TEST PLAY → live chair one-nudge/bank contract → club presentation →
       BACK TO EDITOR round-trip; 41/41, 0 errors — see the progress log). Store half stays
       deferred per P2.5 (menus are a non-priority; bonus materials are its groundwork).
-- [ ] Level editor discoverability: surface the editor entry point in the running game UI. **Done locally** — LEVEL EDITOR button in the CONTROLS card + contextual ◄ BACK TO EDITOR in player mode.
+- [x] Level editor discoverability: LEVEL EDITOR button in the CONTROLS card + contextual ◄ BACK TO EDITOR in player mode.
 
 ## P2.5 — Design decisions (user, 2026-10-14)
 - [ ] **Menus are a non-priority**, including the store UI. The store stays deferred.
@@ -462,8 +460,12 @@ first concrete step below (F1).
       turn count; it restores the run, and works signed out and offline. Reset,
       party change and a win clear the save. Pure helpers in `src/game/resume.ts`,
       tests in `tests/resume-run.test.ts`.
-- [ ] **F8. Screenshot comparison in CI.** Reference screenshots of key views
-      (play, editor, HUD, party handoff) with a pixel tolerance.
+- [x] **F8. Screenshot comparison in CI.** ✅ Done: `verify-visual.mjs` captures
+      the key views (play, editor, 5-player party HUD, party handoff) with the WebGL
+      canvas hidden, and compares them with the committed references in `tests/visual/`
+      using 4x4 block averages (channel tolerance 18, max 2% changed blocks). A mismatch
+      saves the actual shot to `shots-verify/visual-<name>.png`; refresh references with
+      `node verify-visual.mjs --update`. Runs in `pnpm smokes` and CI.
 - [ ] **F9. Performance budget check.** Frame-time limit on a low-end profile
       checked in CI.
 - [ ] **F10. Accessibility options.** Key remapping, reduced-motion switch,
@@ -475,7 +477,10 @@ first concrete step below (F1).
 
 ---
 
-## Recovery runbook (per batch)
+## Recovery runbook (per batch — historical)
+
+The static game now deploys from `officialbranch` with GitHub Actions (GitHub
+Pages, see the progress log). Steps 1–3 below are kept for reference only.
 
 1. Manus: resume `ZV8o7LgMZq7TUMgAB2DLjw` (or new task in project Krokku) with **one** batch
    prompt from this backlog; require typecheck + full tests + build + canonical checkpoint

@@ -33,6 +33,7 @@ const SMOKES = [
   'verify-trees.mjs', // B3/B4 tree placement visual pass
   'verify-wrestling.mjs', // B8 wrestling simulation
   'verify-touching.mjs', // multiplayer turns + Balls Touching / Newton cradle
+  'verify-visual.mjs', // F8 key-view screenshots vs tests/visual references
 ]
 
 const RAW_PORT = process.env.WEMBLY_PORT
