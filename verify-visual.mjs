@@ -4,7 +4,8 @@
  * tolerance.
  *
  *   Views: play (solo HUD), editor, hud (5-player party HUD), handoff
- *          (party "PASS THE DEVICE" prompt).
+ *          (party "PASS THE DEVICE" prompt), tutorial (first-run overlay),
+ *          win (course complete), touching (Balls Touching prompt).
  *   The WebGL canvas is hidden before each shot, so only deterministic DOM
  *   UI is compared (scene rendering is covered by the other smokes).
  *   Comparison: 4x4 block averages, per-channel tolerance TOL, fail when more
@@ -204,6 +205,64 @@ const VIEWS = [
       await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
       await page.keyboard.press('KeyP')
       await page.waitForSelector('#handoff:not(.hidden)', { timeout: 10_000 })
+      await prepareShot(page)
+      return page
+    },
+  },
+  {
+    name: 'tutorial',
+    async setup() {
+      const page = await openPage('/?mode=play')
+      await page.waitForSelector('#turns', { timeout: 30_000 })
+      await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
+      // The first-run tutorial is skipped under automation, so open it directly.
+      await page.evaluate(() => window.__wembly.debugTutorial.open())
+      await page.waitForSelector('#tutorial:not(.hidden)', { timeout: 10_000 })
+      await prepareShot(page)
+      return page
+    },
+  },
+  {
+    name: 'win',
+    async setup() {
+      const page = await openPage('/?mode=play')
+      await page.waitForSelector('#turns', { timeout: 30_000 })
+      await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
+      // Finish the game through the real finish path (COURSE COMPLETE state).
+      const finished = await page.evaluate(() => window.__wembly.debugParty.finish())
+      if (!finished) throw new Error('finish hook refused')
+      await page.waitForFunction(() => window.__wembly.debugState().won === true, null, { timeout: 10_000 })
+      await prepareShot(page)
+      return page
+    },
+  },
+  {
+    name: 'touching',
+    async setup() {
+      const page = await openPage('/?mode=play')
+      await page.waitForSelector('#turns', { timeout: 30_000 })
+      await page.waitForFunction(() => !!window.__wembly, null, { timeout: 30_000 })
+      await page.keyboard.press('KeyP')
+      await page.waitForFunction(() => window.__wembly.debugState().party.size === 2, null, { timeout: 10_000 })
+      if (await page.locator('#handoff').isVisible()) {
+        await page.locator('#handoff-start').click()
+        await page.waitForTimeout(150)
+      }
+      // Equal gates + touching balls raise the BALLS TOUCHING choice prompt.
+      const raised = await page.evaluate(() => {
+        const g = window.__wembly
+        return g.debugTouching.arm('rest-api', 1) && g.debugTouching.check()
+      })
+      if (!raised) throw new Error('Balls Touching prompt did not open')
+      await page.waitForFunction(() => window.__wembly.debugState().touching.awaiting === true, null, {
+        timeout: 10_000,
+      })
+      // Scroll the HUD column to the bottom so the prompt line in the event
+      // readout (the Extra shot / Newton cradle choice) is in the shot.
+      await page.evaluate(() => {
+        const hud = document.querySelector('.hud')
+        if (hud) hud.scrollTop = hud.scrollHeight
+      })
       await prepareShot(page)
       return page
     },

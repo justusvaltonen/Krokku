@@ -940,6 +940,13 @@ export class WemblyGame {
       this.strokeKind = 'cradle'
       return true
     },
+    /** End the game through the real finish path (win-state tests). */
+    finish: (): boolean => {
+      if (this.shotInMotion || this.striking || this.won || this.touchingChoice) return false
+      this.undoSnapshot = null
+      this.finishBall(this.activeBall)
+      return true
+    },
   }
 
   // --- undo shot (F2) ---------------------------------------------------

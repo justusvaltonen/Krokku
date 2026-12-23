@@ -461,11 +461,14 @@ first concrete step below (F1).
       party change and a win clear the save. Pure helpers in `src/game/resume.ts`,
       tests in `tests/resume-run.test.ts`.
 - [x] **F8. Screenshot comparison in CI.** ✅ Done: `verify-visual.mjs` captures
-      the key views (play, editor, 5-player party HUD, party handoff) with the WebGL
-      canvas hidden, and compares them with the committed references in `tests/visual/`
-      using 4x4 block averages (channel tolerance 18, max 2% changed blocks). A mismatch
-      saves the actual shot to `shots-verify/visual-<name>.png`; refresh references with
-      `node verify-visual.mjs --update`. Runs in `pnpm smokes` and CI.
+      the key views (play, editor, 5-player party HUD, party handoff, first-run
+      tutorial, win state, Balls Touching prompt) with the WebGL canvas hidden, and
+      compares them with the committed references in `tests/visual/<platform>/`
+      (`linux/` in CI, `win32/` locally on Windows) using 4x4 block averages (channel
+      tolerance 18, max 2% changed blocks). A mismatch saves the actual shot to
+      `shots-verify/visual-<name>.png`; CI uploads those as the `visual-shots`
+      artifact. Refresh references with `node verify-visual.mjs --update` on the
+      platform. Runs in `pnpm smokes` and CI.
 - [ ] **F9. Performance budget check.** Frame-time limit on a low-end profile
       checked in CI.
 - [ ] **F10. Accessibility options.** Key remapping, reduced-motion switch,

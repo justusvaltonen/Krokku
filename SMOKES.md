@@ -53,7 +53,7 @@ pnpm smokes
 | 9 | `verify-trees.mjs` | B3/B4 trees: all four tree types placed through the real pointer path, editor screenshot, Test Play, draft restore | runner's preview + temporary API |
 | 10 | `verify-wrestling.mjs` | B8 wrestling at the Big Tree: forced trigger/no-trigger, DQ + vote tally, real shot advances the round, 3/3 wait vote blocks play, event end + reset | runner's preview + temporary API |
 | 11 | `verify-touching.mjs` | Multiplayer turn rules: solo default + P picks the 5-player party, turn rotation, ball-ball contact, Balls Touching prompt (extra shot vs Newton's cradle), clean blast, foot hit + urgent medicating sit-out | runner's preview + temporary API |
-| 12 | `verify-visual.mjs` | F8 visual regression: key views (play, editor, 5-player party HUD, party handoff) compared with the committed references in `tests/visual/<platform>/` (`linux/` in CI, `win32/` locally on Windows) — 4x4 block averages, channel tolerance 18, at most 2% changed blocks | runner's preview + temporary API + Google web fonts (DM Mono, Space Grotesk) |
+| 12 | `verify-visual.mjs` | F8 visual regression: key views (play, editor, 5-player party HUD, party handoff, first-run tutorial, win state, Balls Touching prompt) compared with the committed references in `tests/visual/<platform>/` (`linux/` in CI, `win32/` locally on Windows) — 4x4 block averages, channel tolerance 18, at most 2% changed blocks | runner's preview + temporary API + Google web fonts (DM Mono, Space Grotesk) |
 
 ## Running one smoke manually
 
@@ -92,8 +92,9 @@ fix — screenshots are overwritten in `shots-verify/`.
 
 ## Visual references (F8)
 
-`verify-visual.mjs` compares four key UI views against the PNG references in
-`tests/visual/<platform>/`. Text rasterisation differs between operating
+`verify-visual.mjs` compares seven key UI views (play, editor, 5-player party
+HUD, party handoff, first-run tutorial, win state, Balls Touching prompt)
+against the PNG references in `tests/visual/<platform>/`. Text rasterisation differs between operating
 systems, so there is one reference set per platform: `linux/` (used by CI on
 ubuntu-latest) and `win32/` (used for local runs on Windows). The WebGL canvas
 is hidden before each shot, so the check covers the DOM UI, not the 3D scene.
