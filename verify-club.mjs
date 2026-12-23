@@ -63,10 +63,10 @@ check(
   accent !== C && ((accent >> 16) & 0xff) < ((C >> 16) & 0xff),
   `shaft accent is a darker shade of the identity (got ${hex(accent)})`,
 )
-check(state.stowed.length === 4, `four non-active roster members wait (got ${state.stowed.length})`)
+check(state.stowed.length === 5, `five non-active roster members wait (got ${state.stowed.length})`)
 check(state.stowed.every(s => s.clubShown === false), 'all non-active clubs stowed')
 check(
-  state.stowed.map(s => s.playerId).join(',') === 'rest-api,crazyjew666,ukko,garden-hippy',
+  state.stowed.map(s => s.playerId).join(',') === 'rest-api,crazyjew666,ukko,garden-hippy,mma-mike',
   `stowed ids match roster (got ${state.stowed.map(s => s.playerId).join(',')})`,
 )
 await page.screenshot({ path: `${SHOTS}/club-aim.png` })

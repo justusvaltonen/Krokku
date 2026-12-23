@@ -19,14 +19,16 @@ export type RosterPlayer = {
   color: number
 }
 
-/** Canonical roster (accounts note). Placeholder identities until bespoke
- *  characters land — the club/nameplate colours are the only thing consumed. */
+/** Canonical roster (accounts note plus MMA-Mike). Placeholder identities until
+ *  bespoke characters land — the club/nameplate colours are the main thing
+ *  consumed; MMA-Mike also has a bespoke mesh in render.ts. */
 export const ROSTER: RosterPlayer[] = [
   { id: 'generic', name: 'Generic Croquet Player', color: 0x4fa3d1 },
   { id: 'rest-api', name: 'REST-API', color: 0xa184e0 },
   { id: 'crazyjew666', name: 'CrazyJew666', color: 0xe4638c },
   { id: 'ukko', name: 'Ukko', color: 0x63b86c },
   { id: 'garden-hippy', name: 'Garden Hippy', color: 0xe0a54f },
+  { id: 'mma-mike', name: 'MMA-Mike', color: 0xd8342c },
 ]
 
 /** Default starting player (player 0 of the hot-seat turn rotation). */

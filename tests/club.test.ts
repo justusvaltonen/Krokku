@@ -36,8 +36,8 @@ function colorOf(mesh: THREE.Mesh): number {
 // --- roster ----------------------------------------------------------------
 
 describe('roster (B5)', () => {
-  it('is the canonical five-character list', () => {
-    expect(ROSTER.map(p => p.id)).toEqual(['generic', 'rest-api', 'crazyjew666', 'ukko', 'garden-hippy'])
+  it('is the canonical roster including MMA-Mike', () => {
+    expect(ROSTER.map(p => p.id)).toEqual(['generic', 'rest-api', 'crazyjew666', 'ukko', 'garden-hippy', 'mma-mike'])
   })
 
   it('has unique ids, unique colours and non-empty names', () => {

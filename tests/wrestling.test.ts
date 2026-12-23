@@ -46,11 +46,11 @@ describe('fixture — deterministic Test Play course', () => {
     expect(bundled.objects.some(o => o.type === 'big-tree')).toBe(false)
   })
 
-  it('has both wrestlers on the roster and three eligible others', () => {
+  it('has both wrestlers on the roster and four eligible others', () => {
     expect(WRESTLERS).toEqual(['ukko', 'garden-hippy'])
     expect(wrestlerNames()).toEqual(['Ukko', 'Garden Hippy'])
     for (const id of WRESTLERS) expect(ROSTER.some(p => p.id === id)).toBe(true)
-    expect(eligibleOthersFromRoster()).toEqual(['generic', 'rest-api', 'crazyjew666'])
+    expect(eligibleOthersFromRoster()).toEqual(['generic', 'rest-api', 'crazyjew666', 'mma-mike'])
     expect(eligibleOthersFromRoster()).not.toContain('ukko')
     expect(eligibleOthersFromRoster()).not.toContain('garden-hippy')
   })
@@ -89,21 +89,21 @@ describe('start — disqualification + vote (no wrestler self-votes)', () => {
 
   it('excludes wrestler self-votes from the denominator', () => {
     const event = startWrestling({ ...base, waitRolls: [] })
-    expect(event.eligibleOthers).toEqual(['generic', 'rest-api', 'crazyjew666'])
-    expect(event.eligibleOthers).toHaveLength(3)
+    expect(event.eligibleOthers).toEqual(['generic', 'rest-api', 'crazyjew666', 'mma-mike'])
+    expect(event.eligibleOthers).toHaveLength(4)
     expect(event.eligibleOthers.some(isWrestler)).toBe(false)
   })
 
   it('tallies the injected vote rolls; 70% threshold is inclusive', () => {
-    const low = startWrestling({ ...base, waitRolls: [0.1, 0.9, 0.9] }) // 1/3
+    const low = startWrestling({ ...base, waitRolls: [0.1, 0.9, 0.9, 0.9] }) // 1/4
     expect(low.voteWait).toBe(1)
-    expect(low.voteContinue).toBe(2)
+    expect(low.voteContinue).toBe(3)
     expect(low.waitPassed).toBe(false)
-    const near = startWrestling({ ...base, waitRolls: [0.1, 0.1, 0.9] }) // 2/3 = 0.667 < 0.7
+    const near = startWrestling({ ...base, waitRolls: [0.1, 0.1, 0.9, 0.9] }) // 2/4 = 0.5 < 0.7
     expect(near.voteWait).toBe(2)
     expect(near.waitPassed).toBe(false)
-    const all = startWrestling({ ...base, waitRolls: [0.1, 0.1, 0.1] }) // 3/3
-    expect(all.voteWait).toBe(3)
+    const all = startWrestling({ ...base, waitRolls: [0.1, 0.1, 0.1, 0.1] }) // 4/4
+    expect(all.voteWait).toBe(4)
     expect(all.waitPassed).toBe(true)
     // Exactly 70% (7 of 10 eligible others) passes the inclusive threshold.
     const many = Array.from({ length: 10 }, (_, i) => `p${i}`)
@@ -115,7 +115,7 @@ describe('start — disqualification + vote (no wrestler self-votes)', () => {
   it('missing rolls default to continue and stays deterministic', () => {
     const event = startWrestling({ ...base, waitRolls: [] })
     expect(event.voteWait).toBe(0)
-    expect(event.voteContinue).toBe(3)
+    expect(event.voteContinue).toBe(4)
     expect(event.waitPassed).toBe(false)
     const a = startWrestling({ ...base, waitRolls: [0.2, 0.3, 0.4] })
     const b = startWrestling({ ...base, waitRolls: [0.2, 0.3, 0.4] })
@@ -154,7 +154,7 @@ describe('rounds — DQ resets each round, event ends, play unblocks', () => {
   })
 
   it('blocksPlay: a DQd active player or a passed wait vote — never after the end', () => {
-    const passing = startWrestling({ ...base, waitRolls: [0.1, 0.1, 0.1] }) // field waits
+    const passing = startWrestling({ ...base, waitRolls: [0.1, 0.1, 0.1, 0.1] }) // field waits
     expect(blocksPlay(passing, 'generic')).toBe(true)
     expect(blocksPlay(passing, 'ukko')).toBe(true)
     let ended = passing
@@ -211,7 +211,7 @@ describe('describeWrestling — one-line non-graphic summary', () => {
     expect(text).toContain('BIG TREE')
     expect(text).toContain('Ukko')
     expect(text).toContain('Garden Hippy')
-    expect(text).toContain('1/3')
+    expect(text).toContain('1/4')
     expect(text).toContain('play continues')
   })
 })

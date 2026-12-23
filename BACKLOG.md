@@ -4,6 +4,15 @@ Session topic: **Croquette game collaboration with Manus**.
 Compiled 2026-10-13 after the daily build failed.
 
 ## Progress log (local rebuild — Freebuff)
+- ✅ **MMA-Mike playable character** — sixth roster entry (`mma-mike`, colour `#d8342c`) in
+  `src/game/club.ts`; pure profile in `src/game/mmaMike.ts` (ripped torso, MMA shorts,
+  Rambo headband, MMA gloves; ringside entrance music collection: Sandstorm — Darude,
+  Eye of the Tiger — Survivor, Walk — Pantera; three air-karate moves; coach config).
+  `render.ts` builds his bespoke mesh (articulated karate rig, `userData.gear`) and
+  `createCoach` (scenery figure with a towel; no ball, no collision, not a party member).
+  His turn announces the round's entrance track; on the bench he hops and kicks. Party
+  size cycles up to the full six-player roster. Tests: `tests/mma-mike.test.ts`; club,
+  wrestling and smoke expectations updated for six roster players.
 - ✅ **Public deploy on GitHub Pages (static game)** — repo made public; Pages enabled with
   GitHub Actions as the source. New workflow `.github/workflows/pages.yml` builds `dist/`
   with `WEMBLY_BASE=/Krokku/` and deploys on every push to `officialbranch` (plus manual

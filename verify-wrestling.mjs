@@ -7,7 +7,7 @@
  *      the banner: DQ of Ukko + Garden Hippy, vote tally, PLAY CONTINUES
  *   3. eligible players keep playing: a real shot charges, strikes and settles,
  *      and the next round lifts the disqualification
- *   4. the players variant with a 3/3 wait vote blocks play (FIELD WAITS) and
+ *   4. the players variant with a 4/4 wait vote blocks play (FIELD WAITS) and
  *      refuses the shot with the reason in the event line
  *   5. at round end the stage waits for the player pick: pressing Digit2 plays
  *      the stunner (non-ending round)
@@ -65,7 +65,7 @@ check(notFired === false, 'forced no-trigger roll fires nothing')
 state = await snap()
 check(state.wrestling === null, 'still no event after the no-trigger roll')
 
-const fired = await page.evaluate(() => window.__wembly.debugWrestling.attempt('watering', true, [0.1, 0.1, 0.9]))
+const fired = await page.evaluate(() => window.__wembly.debugWrestling.attempt('watering', true, [0.1, 0.1, 0.9, 0.9]))
 check(fired === true, 'forced trigger roll fires the event (watering variant)')
 await waitSnap('s => s.wrestling !== null')
 state = await snap()
@@ -75,7 +75,7 @@ check(
   JSON.stringify(state.wrestling.disqualified) === JSON.stringify(['ukko', 'garden-hippy']),
   `both wrestlers DQd for the current round (got ${JSON.stringify(state.wrestling.disqualified)})`,
 )
-check(state.wrestling.vote.wait === 2 && state.wrestling.vote.continue === 1 && state.wrestling.vote.passed === false, 'vote 2/3 → PLAY CONTINUES')
+check(state.wrestling.vote.wait === 2 && state.wrestling.vote.continue === 2 && state.wrestling.vote.passed === false, 'vote 2/4 → PLAY CONTINUES')
 check(state.wrestling.blocksPlay === false, 'eligible players are not blocked')
 check(state.landmarkVisible === true, 'BIG TREE landmark sprite shown')
 check(state.wrestling.round === 1 && state.wrestling.roundsRemaining === 3, 'long-running event: round 1, 3 rounds remaining')
@@ -84,7 +84,7 @@ let ui = await banner()
 check(ui.hidden === false, 'banner visible')
 check(ui.text.includes('WRESTLING AT THE BIG TREE'), 'banner shows the event title')
 check(ui.text.includes('DISQUALIFIED') && ui.text.includes('Ukko') && ui.text.includes('Garden Hippy'), 'banner names the disqualified wrestlers')
-check(ui.text.includes('2 / 3') && ui.text.includes('PLAY CONTINUES'), 'banner shows the vote tally + outcome')
+check(ui.text.includes('2 / 4') && ui.text.includes('PLAY CONTINUES'), 'banner shows the vote tally + outcome')
 check(ui.text.includes('Big Tree stands unchanged'), 'banner states the landmark is unchanged')
 check((await page.locator('#status').innerText()).trim() !== 'FIELD WAITS', 'status pill is not FIELD WAITS')
 await page.screenshot({ path: `${SHOTS}/wrestling-continue.png` })
@@ -127,15 +127,15 @@ check(state.spectacle.move === 'stunner' && state.spectacle.finisher === 2, `Dig
 check(state.spectacle.ending === false, 'round-end pick does not end the show')
 check((await page.locator('#event').innerText()).includes('Stunner!'), 'event line names the picked move')
 
-// --- 4. players variant + 3/3 wait vote → FIELD WAITS, shot refused --------
+// --- 4. players variant + 4/4 wait vote → FIELD WAITS, shot refused --------
 await page.keyboard.press('KeyR') // restart clears the event + landmark
 await waitSnap('s => s.wrestling === null && s.landmarkVisible === false')
-const firedPlayers = await page.evaluate(() => window.__wembly.debugWrestling.attempt('players', true, [0.1, 0.1, 0.1]))
+const firedPlayers = await page.evaluate(() => window.__wembly.debugWrestling.attempt('players', true, [0.1, 0.1, 0.1, 0.1]))
 check(firedPlayers === true, 'players variant triggered with an all-wait vote')
 await waitSnap('s => s.wrestling !== null && s.wrestling.vote.passed === true')
 state = await snap()
 check(state.wrestling.variant === 'players', `variant is players (got ${state.wrestling.variant})`)
-check(state.wrestling.vote.wait === 3 && state.wrestling.blocksPlay === true, '3/3 wait vote blocks play')
+check(state.wrestling.vote.wait === 4 && state.wrestling.blocksPlay === true, '4/4 wait vote blocks play')
 check((await page.locator('#status').innerText()).trim() === 'FIELD WAITS', 'status pill shows FIELD WAITS')
 
 await page.keyboard.press('Space')

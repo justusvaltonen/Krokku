@@ -215,7 +215,7 @@ check(
   state0.clubColors?.accent !== 0x4fa3d1 && ((state0.clubColors.accent >> 16) & 0xff) < ((0x4fa3d1 >> 16) & 0xff),
   'shaft accent is a darker shade of the identity colour',
 )
-check(state0.stowed.length === 4 && state0.stowed.every(s => s.clubShown === false), 'all non-active roster clubs stowed')
+check(state0.stowed.length === 5 && state0.stowed.every(s => s.clubShown === false), 'all non-active roster clubs stowed')
 await page.screenshot({ path: `${SHOTS}/chairs-clubs-play.png` })
 
 // --- 3. real shot 1: chair moves exactly once -------------------------------

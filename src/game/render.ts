@@ -5,6 +5,7 @@ import { OBJECT_SPECS } from './objectTypes'
 import type { CourseObjectType } from './objectTypes'
 import { clubIdentity } from './club'
 import type { ClubIdentity } from './club'
+import { MMA_MIKE_ID, MMA_MIKE_PROFILE } from './mmaMike'
 
 const TAU = Math.PI * 2
 
@@ -203,14 +204,8 @@ export function createNapMan(scene: THREE.Scene, obj: CourseObject, course: Wemb
   return group
 }
 
-export function createCharacter(
-  scene: THREE.Scene,
-  cx: number,
-  cz: number,
-  course: WemblyCourse,
-  identity: ClubIdentity = clubIdentity(),
-): THREE.Group {
-  const group = new THREE.Group()
+/** Generic player body: blue capsule, head and orange hat. */
+function buildGenericBody(group: THREE.Group): void {
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.72, 6, 12), makeMaterial(0x3d82a8))
   body.position.y = 0.78
   group.add(body)
@@ -220,6 +215,160 @@ export function createCharacter(
   const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.42, 0.18, 12), makeMaterial(0xef8c4a))
   hat.position.y = 1.82
   group.add(hat)
+}
+
+/**
+ * MMA-Mike: ripped bare torso, MMA shorts, Rambo headband and MMA gloves.
+ * Torso, arms and legs are articulated groups so the game can pose his
+ * air-karate moves (userData.karate).
+ */
+function buildMmaMikeBody(group: THREE.Group, identity: ClubIdentity): void {
+  const profile = MMA_MIKE_PROFILE
+  const skin = makeMaterial(profile.skinColor, 0.68)
+  const skinShade = makeMaterial(profile.skinShade, 0.72)
+  const glove = makeMaterial(profile.gloveColor, 0.5)
+  const shorts = makeMaterial(profile.shortsColor, 0.78)
+  const trim = makeMaterial(identity.color, 0.7)
+  const band = makeMaterial(profile.headbandColor, 0.7)
+  const hair = makeMaterial(profile.hairColor, 0.9)
+
+  // Legs pivot at the hips so the karate kicks swing from the hip.
+  const makeLeg = (side: -1 | 1): THREE.Group => {
+    const pivot = new THREE.Group()
+    pivot.position.set(side * 0.17, 0.86, 0)
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.42, 5, 12), skin)
+    leg.position.y = -0.36
+    pivot.add(leg)
+    const calf = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), skinShade)
+    calf.position.set(0, -0.4, -0.04)
+    pivot.add(calf)
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.11, 0.32), skinShade)
+    foot.position.set(0, -0.78, 0.07)
+    pivot.add(foot)
+    group.add(pivot)
+    return pivot
+  }
+  const legL = makeLeg(-1)
+  const legR = makeLeg(1)
+
+  // MMA shorts: dark trunks with the club colour waistband.
+  const trunks = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.44, 14), shorts)
+  trunks.position.y = 0.9
+  group.add(trunks)
+  const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.315, 0.315, 0.11, 14), trim)
+  waist.position.y = 1.11
+  group.add(waist)
+
+  // Torso group sits at hip height so the lean stays natural in the air.
+  const torso = new THREE.Group()
+  torso.position.y = 1.12
+  group.add(torso)
+  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.22, 6, 14), skin)
+  chest.position.y = 0.2
+  torso.add(chest)
+  const shoulderBar = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.16, 0.3), skin)
+  shoulderBar.position.set(0, 0.42, 0)
+  torso.add(shoulderBar)
+  // Ripped detail: pecs, lats and a six-pack in the shaded skin tone.
+  for (const side of [-1, 1]) {
+    const pec = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), skinShade)
+    pec.scale.set(1.05, 0.85, 0.55)
+    pec.position.set(side * 0.135, 0.36, 0.2)
+    torso.add(pec)
+    const lat = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), skinShade)
+    lat.scale.set(0.8, 1, 0.7)
+    lat.position.set(side * 0.27, 0.26, -0.02)
+    torso.add(lat)
+    const trap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), skinShade)
+    trap.scale.set(1, 0.7, 0.9)
+    trap.position.set(side * 0.17, 0.52, 0)
+    torso.add(trap)
+  }
+  for (let row = 0; row < 3; row += 1) {
+    for (const side of [-1, 1]) {
+      const ab = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.075, 0.05), skinShade)
+      ab.position.set(side * 0.055, 0.2 - row * 0.105, 0.245)
+      torso.add(ab)
+    }
+  }
+
+  // Neck and head with an angry brow, short hair and a Rambo headband.
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.14, 10), skinShade)
+  neck.position.y = 0.55
+  torso.add(neck)
+  const head = new THREE.Group()
+  head.position.y = 0.72
+  torso.add(head)
+  head.add(new THREE.Mesh(new THREE.SphereGeometry(0.255, 16, 12), skin))
+  const hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.262, 14, 8, 0, TAU, 0, Math.PI / 2), hair)
+  head.add(hairTop)
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), skinShade)
+  nose.position.set(0, -0.02, 0.25)
+  head.add(nose)
+  const eyeMat = makeMaterial(0x251b16, 0.4)
+  for (const side of [-1, 1]) {
+    const white = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), makeMaterial(0xffffff, 0.5))
+    white.position.set(side * 0.09, 0.05, 0.22)
+    head.add(white)
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), eyeMat)
+    pupil.position.set(side * 0.09 + 0.006, 0.046, 0.26)
+    head.add(pupil)
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.026, 0.025), hair)
+    brow.position.set(side * 0.09, 0.115, 0.235)
+    brow.rotation.z = side * 0.34
+    head.add(brow)
+  }
+  // Rambo headband: red band around the forehead with two tails at the back.
+  const headband = new THREE.Mesh(new THREE.CylinderGeometry(0.262, 0.262, 0.085, 16), band)
+  headband.position.y = 0.075
+  head.add(headband)
+  for (const side of [-1, 1]) {
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.3, 0.025), band)
+    tail.position.set(side * 0.06, -0.06, -0.32)
+    tail.rotation.set(0.55, 0, side * 0.22)
+    head.add(tail)
+  }
+
+  // Arms pivot at the shoulders, with padded MMA gloves on the fists.
+  const makeArm = (side: -1 | 1): THREE.Group => {
+    const pivot = new THREE.Group()
+    pivot.position.set(side * 0.39, 0.42, 0)
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.2, 5, 10), skin)
+    upper.position.y = -0.14
+    pivot.add(upper)
+    const bicep = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), skinShade)
+    bicep.position.set(0, -0.12, 0.015)
+    pivot.add(bicep)
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.2, 5, 10), skin)
+    forearm.position.y = -0.42
+    pivot.add(forearm)
+    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 10), glove)
+    fist.scale.set(1, 1.15, 1.1)
+    fist.position.y = -0.66
+    pivot.add(fist)
+    const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), glove)
+    thumb.position.set(side * -0.09, -0.63, 0.07)
+    pivot.add(thumb)
+    torso.add(pivot)
+    return pivot
+  }
+  const armL = makeArm(-1)
+  const armR = makeArm(1)
+
+  group.userData.gear = ['mma-shorts', 'rambo-headband', 'mma-gloves', 'ripped-torso']
+  group.userData.karate = { torso, legL, legR, armL, armR }
+}
+
+export function createCharacter(
+  scene: THREE.Scene,
+  cx: number,
+  cz: number,
+  course: WemblyCourse,
+  identity: ClubIdentity = clubIdentity(),
+): THREE.Group {
+  const group = new THREE.Group()
+  if (identity.playerId === MMA_MIKE_ID) buildMmaMikeBody(group, identity)
+  else buildGenericBody(group)
   // Mallet: a pivot at hand height whose head hangs near the ground, so rotating
   // the pivot about local X swings the head down through the ball's line.
   // Positive rotation = cocked back, negative = driven forward (see aim.ts).
@@ -255,6 +404,51 @@ export function createCharacter(
     mallet.visible = visible
   }
   group.position.set(cx, groundY(cx, cz, course), cz)
+  scene.add(group)
+  return group
+}
+
+/** MMA-Mike's corner coach: stands beside the bench and holds a towel, ready to
+ *  wave it. Pure scenery: no ball, no collision, never part of the party. */
+export function createCoach(scene: THREE.Scene, cx: number, cz: number, course: WemblyCourse): THREE.Group {
+  const group = new THREE.Group()
+  const profile = MMA_MIKE_PROFILE.coach
+  const skin = makeMaterial(0xd9a37c, 0.72)
+  const shirt = makeMaterial(profile.shirtColor, 0.8)
+  const pants = makeMaterial(profile.pantsColor, 0.84)
+  const cap = makeMaterial(profile.capColor, 0.78)
+  const towel = makeMaterial(profile.towelColor, 0.92)
+
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.42, 5, 10), pants)
+    leg.position.set(side * 0.12, 0.42, 0)
+    group.add(leg)
+  }
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.48, 6, 12), shirt)
+  torso.position.y = 0.92
+  group.add(torso)
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), skin)
+  head.position.y = 1.58
+  group.add(head)
+  const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.14, 14), cap)
+  capTop.position.y = 1.78
+  group.add(capTop)
+  const brim = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.22), cap)
+  brim.position.set(0, 1.72, 0.24)
+  group.add(brim)
+
+  // Raised arm holds the towel up on the sideline.
+  group.add(cylinderBetween(new THREE.Vector3(0.28, 1.3, 0), new THREE.Vector3(0.36, 1.62, 0.12), 0.075, shirt))
+  const hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), skin)
+  hand.position.set(0.37, 1.65, 0.12)
+  group.add(hand)
+  const towelMesh = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.06), towel)
+  towelMesh.position.set(0.4, 1.42, 0.15)
+  towelMesh.rotation.z = -0.35
+  group.add(towelMesh)
+  group.position.set(cx, groundY(cx, cz, course), cz)
+  group.userData.coach = true
+  group.userData.towel = towelMesh
   scene.add(group)
   return group
 }

@@ -100,7 +100,7 @@ await page.waitForTimeout(600)
 // --- 0. solo by default; P picks the party size -----------------------------
 let state = await snap()
 check(state.party.size === 1 && state.party.players.length === 1, `boot starts as a solo game (party size ${state.party.size})`)
-check(state.stowed.length === 4, 'solo game keeps the four other roster members on the bench')
+check(state.stowed.length === 5, 'solo game keeps the five other roster members on the bench')
 check((await page.locator('#party-cycle').innerText()).includes('PARTY: 1 PLAYER'), 'party button shows one player')
 check(await page.locator('#scoreboard').isHidden(), 'scoreboard is hidden in a solo game')
 check(await page.locator('#controls-keys').isHidden(), 'controls key list starts closed')
@@ -151,7 +151,7 @@ state = await snap()
 const ids = state.party.players.map(p => p.playerId)
 check(JSON.stringify(ids) === JSON.stringify(['generic', 'rest-api', 'crazyjew666', 'ukko', 'garden-hippy']), `five roster balls on the course (got ${JSON.stringify(ids)})`)
 check(state.party.activePlayerId === 'generic' && state.activePlayerId === 'generic', 'Generic starts on the course')
-check(state.clubShown === true && state.stowed.length === 4 && state.stowed.every(s => s.clubShown === false), 'active club out, four bench clubs stowed')
+check(state.clubShown === true && state.stowed.length === 5 && state.stowed.every(s => s.clubShown === false), 'active club out, five bench clubs stowed')
 let minGap = Infinity
 for (let i = 0; i < state.party.players.length; i += 1) {
   for (let j = i + 1; j < state.party.players.length; j += 1) {
@@ -173,7 +173,7 @@ check(state.party.activePlayerId === 'rest-api', `active player is now REST-API 
 check((await page.locator('#player-name').innerText()).trim() === 'REST-API', 'nameplate follows the active player')
 rows = await scoreRows()
 check(rows.filter(r => r.turn === 'true').length === 1 && rows.find(r => r.turn === 'true')?.id === 'rest-api', 'scoreboard moves the turn marker to REST-API')
-check(state.clubShown === true && state.stowed.length === 4 && state.stowed.every(s => s.clubShown === false), 'new active club is out, the rest are stowed')
+check(state.clubShown === true && state.stowed.length === 5 && state.stowed.every(s => s.clubShown === false), 'new active club is out, the rest are stowed')
 check(state.stowed.some(s => s.playerId === 'generic' && s.clubShown === false), 'previous player returned to the bench with club stowed')
 check(state.touching.awaiting === false, 'turn advanced without a touching prompt')
 ho = await handoffInfo()

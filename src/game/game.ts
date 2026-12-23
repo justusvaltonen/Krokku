@@ -17,6 +17,7 @@ import { computeLaunch } from './shotLaunch'
 import {
   createBall,
   createCharacter,
+  createCoach,
   createGate,
   createGround,
   createNextGateMarker,
@@ -53,6 +54,7 @@ import { resolveObstacle } from './collide'
 import { ROSTER, clubIdentity, cssColor } from './club'
 import type { ClubIdentity } from './club'
 import { characterLuckChance, earnedCurrency, isInGrassArea } from './characterRules'
+import { MMA_MIKE_ID, MMA_MIKE_PROFILE, airKaratePose, entranceTrack } from './mmaMike'
 import {
   TOUCHING,
   TOUCHING_CHOICES,
@@ -149,7 +151,7 @@ type RuntimeBall = {
   playerId: string
   mesh: THREE.Mesh
   velocity: THREE.Vector3
-  /** True when this player is in the current party (party size 1..5). */
+  /** True when this player is in the current party (party size 1..roster size). */
   playing: boolean
   /** Gates passed by this ball. */
   cleared: number
@@ -275,7 +277,7 @@ export class WemblyGame {
   /** One ball per roster player; every ball touches obstacles, gates and the other balls. */
   private readonly balls: RuntimeBall[] = []
   private activeIndex = 0
-  /** Party size 1..5: the first N roster players play. Default 1 = solo game. */
+  /** Party size 1..roster size: the first N roster players play. Default 1 = solo game. */
   private partySize = 1
   /** Identity (colours + name) of the player whose club is out on the course. */
   private identity: ClubIdentity = clubIdentity()
@@ -442,6 +444,10 @@ export class WemblyGame {
   private blockedWait = 0
   private landmark: THREE.Sprite | null = null
   private readonly wrestlerDqMarks = new Map<string, THREE.Sprite>()
+  /** MMA-Mike's corner coach on the bench sideline (scenery only, no gameplay). */
+  private coach: THREE.Group | null = null
+  /** Seconds fed to MMA-Mike's air-karate pose. */
+  private karateTime = 0
   /** In-world stage that plays the SmackDown Finishers spectacle (B8). */
   private wrestlingStage: WrestlingStage | null = null
   private wrestlingTime = 0
@@ -598,6 +604,15 @@ export class WemblyGame {
       // Face the course so the group reads as players waiting their turn.
       actor.rotation.y = Math.atan2(this.start.x - px, this.start.z - pz)
       this.actors.set(player.id, actor)
+      // MMA-Mike's coach waits beside his bench spot with a towel (scenery only).
+      if (player.id === MMA_MIKE_ID) {
+        this.coach = createCoach(
+          this.scene,
+          px + MMA_MIKE_PROFILE.coach.offsetX,
+          pz + MMA_MIKE_PROFILE.coach.offsetZ,
+          this.course,
+        )
+      }
       // DQ markers over the wrestlers (B8): visible while the current round disqualifies them.
       if (!isWrestler(player.id)) continue
       const mark = makeTextSprite('DQ', '#ff9a90')
@@ -660,7 +675,7 @@ export class WemblyGame {
   }
 
   /** Hand the course to the player at `index`: actor, club, nameplate, gates, striker. */
-  private applyActivePlayer(index: number, announce: boolean): void {
+  private applyActivePlayer(index: number): void {
     const previousId = this.identity.playerId
     const ball = this.balls[index]
     if (!ball) return
@@ -692,7 +707,14 @@ export class WemblyGame {
     actor.rotation.y = this.angle
     this.renderWrestling()
     this.updateHud()
-    if (announce) this.event(`${this.identity.playerName}'s turn.`)
+  }
+
+  /** Event line for a new turn; MMA-Mike adds his round's entrance track. */
+  private turnLine(): string {
+    const name = this.identity.playerName
+    if (this.identity.playerId !== MMA_MIKE_ID) return `${name}'s turn.`
+    const track = entranceTrack(this.round)
+    return `${name}'s turn. Entrance music: "${track.title}" — ${track.artist}.`
   }
 
   /** Party mode: block play behind a short pass-the-device prompt for this player. */
@@ -782,11 +804,15 @@ export class WemblyGame {
     tutorial: { open: boolean; step: number; seen: boolean }
     soundOn: boolean
     resume: { available: boolean; turns: number | null }
+    mmaMike: { entranceTrack: string; karateMove: string | null; hopping: boolean; coach: boolean } | null
   } {
     const club = this.character.userData.club as
       | { grip: THREE.Mesh; accent: THREE.Mesh; marker: THREE.Mesh }
       | undefined
     const w = this.wrestling
+    const mike = this.actors.get(MMA_MIKE_ID)
+    const mikePose = mike && mike !== this.character ? airKaratePose(this.karateTime) : null
+    const track = entranceTrack(this.round)
     return {
       activePlayerId: this.character.userData.playerId as string,
       clubShown: this.mallet ? this.mallet.visible : false,
@@ -834,6 +860,14 @@ export class WemblyGame {
       tutorial: { open: this.tutorialOpen, step: this.tutorialStep, seen: readTutorialSeen() },
       soundOn: soundOn(),
       resume: { available: this.savedRun !== null, turns: this.savedRun?.turns ?? null },
+      mmaMike: mike
+        ? {
+            entranceTrack: `${track.title} — ${track.artist}`,
+            karateMove: mikePose?.move ?? null,
+            hopping: Boolean(mikePose && mikePose.hop > 0.01),
+            coach: this.coach !== null,
+          }
+        : null,
       clubColors: club
         ? {
             grip: (club.grip.material as THREE.MeshStandardMaterial).color.getHex(),
@@ -925,7 +959,7 @@ export class WemblyGame {
 
   /** Test hooks for the hot-seat party and the Balls Touching rule. */
   readonly debugParty = {
-    /** Pick the party size 1..5 through the real code path (resets the course). */
+    /** Pick the party size 1..roster size through the real code path (resets the course). */
     setSize: (size: number): number => {
       if (this.shotInMotion || this.striking || this.touchingChoice) return this.partySize
       this.setPartySize(size)
@@ -938,7 +972,7 @@ export class WemblyGame {
       if (index < 0 || index >= this.partySize || this.balls[index].finished) return false
       this.hideHandoff()
       this.undoSnapshot = null
-      this.applyActivePlayer(index, false)
+      this.applyActivePlayer(index)
       return true
     },
     /** Start one ball moving through the real physics loop (ball-contact tests). */
@@ -1055,7 +1089,7 @@ export class WemblyGame {
     this.touchingChoice = null
     this.strokeKind = 'shot'
     this.status.classList.remove('win')
-    this.applyActivePlayer(Math.max(0, Math.min(this.partySize - 1, snapshot.activeIndex)), false)
+    this.applyActivePlayer(Math.max(0, Math.min(this.partySize - 1, snapshot.activeIndex)))
     // Party mode: the previous shooter gets the handoff prompt again before the retry.
     this.showHandoff(this.identity.playerId)
     const previous = snapshot.event
@@ -1198,7 +1232,7 @@ export class WemblyGame {
     this.renderWrestling()
     this.status.classList.remove('win')
     this.luckModal.classList.add('hidden')
-    this.applyActivePlayer(0, false)
+    this.applyActivePlayer(0)
     this.applyStylePose()
     this.syncGates()
     this.event(
@@ -1427,10 +1461,10 @@ export class WemblyGame {
       return
     }
     playSound('turnEnd')
-    this.applyActivePlayer(result.index, false)
+    this.applyActivePlayer(result.index)
     this.showHandoff(this.identity.playerId)
     const prefix = notes.length ? `${notes.join(' ')} ` : ''
-    this.event(`${prefix}${this.identity.playerName}'s turn.`)
+    this.event(`${prefix}${this.turnLine()}`)
   }
 
   /** Fire the event: both wrestlers DQ'd for this round; eligible others vote. */
@@ -1863,7 +1897,7 @@ export class WemblyGame {
     this.styleBtn.textContent = `HITTING STYLE: ${this.style.label.toUpperCase()} — H TO CYCLE`
   }
 
-  /** Party size 1..5: the first N roster players play; changing it resets the course. */
+  /** Party size 1..roster size: the first N roster players play; changing it resets the course. */
   private setPartySize(size: number): void {
     const next = Math.max(1, Math.min(ROSTER.length, Math.floor(Number.isFinite(size) ? size : 1)))
     this.partySize = next
@@ -1872,7 +1906,7 @@ export class WemblyGame {
     this.event(`Party size: ${next} player${next === 1 ? '' : 's'} — ${names}.`)
   }
 
-  /** P / HUD button: cycle the party size 1 → 2 → 3 → 4 → 5 → 1. */
+  /** P / HUD button: cycle the party size 1 → 2 → … → roster size → 1. */
   private cyclePartySize(): void {
     if (this.shotInMotion || this.striking || this.touchingChoice || this.won) {
       this.event('Finish the current shot before changing the party size.')
@@ -2042,7 +2076,7 @@ export class WemblyGame {
       gate.material.color.setHex(0xffc857)
     })
     this.status.classList.remove('win')
-    this.applyActivePlayer(0, false)
+    this.applyActivePlayer(0)
     if (this.partySize > 1) this.showHandoff(this.identity.playerId)
     else this.hideHandoff()
     this.updateHud()
@@ -2554,6 +2588,7 @@ export class WemblyGame {
   }
 
   private renderFrame(delta: number): void {
+    this.updateMmaMike(delta)
     this.updateAim()
     this.updateVectors()
     this.updateStriker(delta)
@@ -2561,6 +2596,30 @@ export class WemblyGame {
     this.updateCamera(delta)
     this.updateHud()
     this.renderer.render(this.scene, this.camera)
+  }
+
+  /** MMA-Mike hops and does air-karate moves while he waits on the bench.
+   *  When it is his turn the pose relaxes to neutral so the swing stays clean. */
+  private updateMmaMike(delta: number): void {
+    this.karateTime += delta
+    const actor = this.actors.get(MMA_MIKE_ID)
+    const karate = actor?.userData.karate as
+      | { torso: THREE.Group; legL: THREE.Group; legR: THREE.Group; armL: THREE.Group; armR: THREE.Group }
+      | undefined
+    if (!actor || !karate) return
+    const pose = actor === this.character ? null : airKaratePose(this.karateTime)
+    const targets = pose
+      ? { torso: pose.torso, legL: pose.legL, legR: pose.legR, armL: pose.armL, armR: pose.armR }
+      : { torso: 0, legL: 0, legR: 0, armL: 0, armR: 0 }
+    const blend = Math.min(1, delta * 10)
+    for (const key of ['torso', 'legL', 'legR', 'armL', 'armR'] as const) {
+      karate[key].rotation.x += (targets[key] - karate[key].rotation.x) * blend
+    }
+    if (pose) {
+      const home = actor.userData.bench as { x: number; z: number } | undefined
+      const baseY = home ? groundY(home.x, home.z, this.course) : actor.position.y
+      actor.position.y = baseY + pose.hop
+    }
   }
 
   private resize(): void {
