@@ -7,7 +7,7 @@ import { safeGetItem, safeSetItem } from './tutorial'
 import type { SimpleStorage } from './tutorial'
 
 export const SOLO_RUN_KEY = 'wembly.run.solo'
-export const SOLO_RUN_VERSION = 1
+export const SOLO_RUN_VERSION = 2
 
 export type SoloRunBall = {
   playerId: string
@@ -32,6 +32,8 @@ export type SoloRun = {
   savedAt: number
   turns: number
   round: number
+  /** Piuha earned in this run so far. */
+  piuha: number
   wobble: number
   tamper: number
   grass: string
@@ -53,6 +55,7 @@ export function isResumable(run: unknown): run is SoloRun {
   if (!isNum(r.savedAt)) return false
   if (!isNum(r.turns) || !Number.isInteger(r.turns) || r.turns < 1) return false
   if (!isNum(r.round) || !Number.isInteger(r.round) || r.round < 1) return false
+  if (!isNum(r.piuha) || !Number.isInteger(r.piuha) || r.piuha < 0) return false
   if (!isNum(r.wobble) || r.wobble < 0 || r.wobble > 1) return false
   if (!isNum(r.tamper) || r.tamper < 0) return false
   if (typeof r.grass !== 'string' || !r.grass) return false

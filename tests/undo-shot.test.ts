@@ -49,6 +49,7 @@ const makeState = (): UndoState => ({
   wobble: 0.3,
   tamper: 2,
   round: 3,
+  piuha: 4,
   obstacles: [{ id: 'chair-1', x: 4, y: 0, z: -1, moved: false }],
   event: "REST-API's turn.",
 })
@@ -65,6 +66,7 @@ describe('undo shot snapshot (F2)', () => {
     live.wobble = 0.7
     live.tamper = 0
     live.round += 1
+    live.piuha = 12
     live.obstacles[0].x = 5.5
     live.obstacles[0].moved = true
     live.event = 'Ball settled.'
@@ -75,6 +77,7 @@ describe('undo shot snapshot (F2)', () => {
     expect(snapshot.wobble).toBe(0.3)
     expect(snapshot.tamper).toBe(2)
     expect(snapshot.round).toBe(3)
+    expect(snapshot.piuha).toBe(4)
     expect(snapshot.obstacles[0]).toEqual({ id: 'chair-1', x: 4, y: 0, z: -1, moved: false })
     expect(snapshot.event).toBe("REST-API's turn.")
   })
@@ -90,6 +93,7 @@ describe('undo shot snapshot (F2)', () => {
     live.activeIndex = 0
     live.turns = 5
     live.wobble = 0.9
+    live.piuha = 12
     live.obstacles[0].x = 5.5
     live.obstacles[0].moved = true
 
@@ -101,6 +105,7 @@ describe('undo shot snapshot (F2)', () => {
     expect(restored.wobble).toBe(0.3)
     expect(restored.tamper).toBe(2)
     expect(restored.round).toBe(3)
+    expect(restored.piuha).toBe(4)
     expect(restored.obstacles[0]).toMatchObject({ x: 4, moved: false })
 
     // Mutating the restored copy does not edit the stored snapshot.

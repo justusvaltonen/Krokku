@@ -24,6 +24,8 @@ type ProgressShape = {
   shots: number
   wins: number
   gatesCleared: number
+  /** Lifetime piuha earned (run rewards, with character multipliers applied). */
+  piuha: number
   turns: number
   style: string
   updatedAt?: string
@@ -59,7 +61,7 @@ class AccountPanel {
   private sync: SyncState = 'unknown'
   private resetToken = ''
   private googleOn = false
-  private progress: ProgressShape = { shots: 0, wins: 0, gatesCleared: 0, turns: 0, style: 'one-hand' }
+  private progress: ProgressShape = { shots: 0, wins: 0, gatesCleared: 0, piuha: 0, turns: 0, style: 'one-hand' }
   private runActive = false
   private runSnapshot: GameEvent | null = null
   private saveTimer: number | null = null
@@ -352,7 +354,7 @@ class AccountPanel {
       <div class="acct-sum">
         <div><span>EMAIL</span><b>${esc(user.email)}</b></div>
         <div><span>SYNC</span><b>${this.syncLine()}</b></div>
-        <div><span>PROGRESS</span><b>${progress.shots ?? 0} shots · ${progress.wins ?? 0} wins · ${progress.gatesCleared ?? 0} gates</b></div>
+        <div><span>PROGRESS</span><b>${progress.shots ?? 0} shots · ${progress.wins ?? 0} wins · ${progress.gatesCleared ?? 0} gates · ${progress.piuha ?? 0} piuha</b></div>
       </div>
       <div class="acct-block">
         <div class="acct-h">RECENT GAMES</div>
@@ -603,12 +605,15 @@ class AccountPanel {
 
   private onGameEvent(event: GameEvent): void {
     this.runSnapshot = event
+    const gained = Math.max(0, Number.isFinite(event.earnedPiuha) ? event.earnedPiuha : 0)
+    const bank = Number.isFinite(this.progress.piuha) ? this.progress.piuha : 0
     if (event.type === 'settle') {
       this.runActive = true
       this.progress = {
         shots: this.progress.shots + 1,
         wins: this.progress.wins,
         gatesCleared: Math.max(this.progress.gatesCleared, event.gatesCleared),
+        piuha: bank + gained,
         turns: event.turns,
         style: event.style,
       }
@@ -618,6 +623,7 @@ class AccountPanel {
         ...this.progress,
         wins: this.progress.wins + 1,
         gatesCleared: event.gatesTotal,
+        piuha: bank + gained,
         turns: event.turns,
         style: event.style,
       }
@@ -718,7 +724,7 @@ class AccountPanel {
 /** Max-merge numeric progress fields; keeps the local copy for everything else. */
 function mergeProgress(server: Partial<ProgressShape>, local: ProgressShape): ProgressShape {
   const merged: ProgressShape = { ...local }
-  for (const key of ['shots', 'wins', 'gatesCleared', 'turns'] as const) {
+  for (const key of ['shots', 'wins', 'gatesCleared', 'piuha', 'turns'] as const) {
     const serverValue = server[key]
     if (typeof serverValue === 'number' && Number.isFinite(serverValue)) {
       merged[key] = Math.max(merged[key], serverValue)

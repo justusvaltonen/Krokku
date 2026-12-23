@@ -332,8 +332,17 @@ Deployed bundle already contains the Manus login panel; remaining items:
       `ROSTER` in [src/game/club.ts](src/game/club.ts); the planned fictional names are
       absent from the roster by design (roster completeness asserted in
       [tests/club.test.ts](tests/club.test.ts)).
-- [ ] Ukko grass-dependent RNG boost, off-grass/minimum-grass penalty, personal currency
+- [x] Ukko grass-dependent RNG boost, off-grass/minimum-grass penalty, personal currency
       multiplier — bounded, deterministic, authoritative-ready, tested outside Three.js.
+      ✅ Done: [src/game/characterRules.ts](src/game/characterRules.ts) (pure: Luckshot luck
+      delta by grass level — High +10, Lawn +4, Trimmed −6, off-grass −12 — clamped to the
+      luck limits; currency multiplier High 1.5, Lawn 1.25, Trimmed 0.75, off-grass 0.5;
+      `earnedCurrency`; `isInGrassArea` = course bounds inset by `GRASS_BORDER` 2 m, so the
+      rough strip is reachable when a ball rolls to the edge). Game wiring: `luckChance`
+      and the gate-clear piuha award (base 4) call the module; only Ukko changes, other
+      characters stay at baseline. Earned piuha banks in the run total (solo save
+      `wembly.run.solo` v2, undo snapshot) and in `progress.piuha` via the game events.
+      Tests: [tests/character-rules.test.ts](tests/character-rules.test.ts).
 - [x] Wrestling vote math: wrestlers excluded from the 70% denominator; next-round reset.
       ✅ Done with B8: [tests/wrestling.test.ts](tests/wrestling.test.ts) pins the 7/10=70%
       boundary, self-vote exclusion, and per-round DQ reset.

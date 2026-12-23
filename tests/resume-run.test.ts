@@ -36,6 +36,7 @@ const makeRun = (overrides: Partial<SoloRun> = {}): SoloRun => ({
   savedAt: 1700000000000,
   turns: 3,
   round: 3,
+  piuha: 8,
   wobble: 0.28,
   tamper: 1,
   grass: 'High',
@@ -73,6 +74,9 @@ describe('resume solo run (F7)', () => {
     expect(isResumable(makeRun({ turns: 1.5 }))).toBe(false)
     expect(isResumable(makeRun({ wobble: 1.4 }))).toBe(false)
     expect(isResumable(makeRun({ round: 0 }))).toBe(false)
+    expect(isResumable(makeRun({ piuha: -1 }))).toBe(false)
+    expect(isResumable(makeRun({ piuha: 1.5 }))).toBe(false)
+    expect(isResumable(makeRun({ piuha: Number.NaN }))).toBe(false)
     expect(isResumable(makeRun({ ball: { ...makeRun().ball, finished: true } }))).toBe(false)
     expect(isResumable(makeRun({ ball: { ...makeRun().ball, cleared: -1 } }))).toBe(false)
     expect(isResumable(makeRun({ ball: { ...makeRun().ball, x: Number.NaN } }))).toBe(false)
@@ -86,6 +90,7 @@ describe('resume solo run (F7)', () => {
     expect(parseSoloRun('{not json')).toBeNull()
     expect(parseSoloRun('{"version":1}')).toBeNull()
     expect(parseSoloRun(JSON.stringify({ ...makeRun(), version: 0 }))).toBeNull()
+    expect(parseSoloRun(JSON.stringify({ ...makeRun(), version: 1 }))).toBeNull()
     expect(writeSoloRun(makeRun({ turns: 0 }), memoryStorage())).toBe(false)
   })
 

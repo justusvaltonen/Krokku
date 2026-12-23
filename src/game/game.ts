@@ -52,6 +52,7 @@ import { OBJECT_SPECS } from './objectTypes'
 import { resolveObstacle } from './collide'
 import { ROSTER, clubIdentity, cssColor } from './club'
 import type { ClubIdentity } from './club'
+import { characterLuckChance, earnedCurrency, isInGrassArea } from './characterRules'
 import {
   TOUCHING,
   TOUCHING_CHOICES,
@@ -106,6 +107,9 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 /** Pick prompt text for the round-end banner, from the finisher table. */
 const FINISHER_CHOICES = STAGE_MOVES.map((move, index) => `${index + 1} ${move.name}`).join(' · ')
 
+/** Base currency reward for clearing a gate (Ukko's multiplier can change it). */
+const GATE_PIUHA_REWARD = 4
+
 /** Structured game events pushed to subscribers (account progress sync). */
 export interface GameEvent {
   type: 'settle' | 'win' | 'restart'
@@ -114,6 +118,8 @@ export interface GameEvent {
   gatesTotal: number
   won: boolean
   style: string
+  /** Piuha earned since the previous event (character multipliers applied). */
+  earnedPiuha: number
 }
 
 type RuntimeGate = {
@@ -186,6 +192,7 @@ export type UndoState = {
   wobble: number
   tamper: number
   round: number
+  piuha: number
   obstacles: UndoObstacleState[]
   event: string
 }
@@ -213,6 +220,7 @@ export function captureUndoState(state: UndoState): UndoState {
     wobble: state.wobble,
     tamper: state.tamper,
     round: state.round,
+    piuha: state.piuha,
     obstacles: state.obstacles.map(obstacle => ({ ...obstacle })),
     event: state.event,
   }
@@ -364,6 +372,10 @@ export class WemblyGame {
   private pendingNote = ''
   private vectorsOn = true
   private turns = 0
+  /** Piuha earned in the current run (saved in the solo run, reset on restart). */
+  private piuha = 0
+  /** Piuha earned since the last game event (reported to the progress sync). */
+  private pendingPiuha = 0
   private grass: GrassLevel = 'High'
   private wobbleMode: WobbleMode = 'Tipsy'
   private wobble = wobbleBase.Tipsy
@@ -411,7 +423,9 @@ export class WemblyGame {
       gatesTotal: this.gates.length,
       won: this.won,
       style: this.style.id,
+      earnedPiuha: this.pendingPiuha,
     }
+    this.pendingPiuha = 0
     for (const listener of this.gameEventListeners) listener(snapshot)
   }
   private shotElapsed = 0
@@ -974,6 +988,7 @@ export class WemblyGame {
       wobble: this.wobble,
       tamper: this.tamper,
       round: this.round,
+      piuha: this.piuha,
       obstacles: this.obstacles.map(obstacle => ({
         id: obstacle.id,
         x: obstacle.mesh.position.x,
@@ -1030,6 +1045,7 @@ export class WemblyGame {
     this.wobble = snapshot.wobble
     this.tamper = snapshot.tamper
     this.round = snapshot.round
+    this.piuha = snapshot.piuha
     this.shotInMotion = false
     this.striking = false
     this.strikeTime = 0
@@ -1062,6 +1078,7 @@ export class WemblyGame {
       savedAt: Date.now(),
       turns: this.turns,
       round: this.round,
+      piuha: this.piuha,
       wobble: this.wobble,
       tamper: this.tamper,
       grass: this.grass,
@@ -1147,6 +1164,8 @@ export class WemblyGame {
     }
     this.turns = Math.max(0, Math.floor(run.turns))
     this.round = Math.max(1, Math.floor(run.round))
+    this.piuha = Math.max(0, Math.floor(run.piuha))
+    this.pendingPiuha = 0
     this.wobble = Math.max(0, Math.min(1, run.wobble))
     this.tamper = clampTamper(Math.floor(run.tamper))
     this.grass = (GRASS_LEVELS as readonly string[]).includes(run.grass) ? (run.grass as GrassLevel) : this.grass
@@ -1894,7 +1913,14 @@ export class WemblyGame {
     if (this.handleHeight > 0.6) chance -= CONFIG.luck.highHandlePenalty
     if (this.grass === 'High') chance -= CONFIG.luck.highGrassPenalty
     if (this.wobbleMode === 'Party Chaos') chance -= CONFIG.luck.chaosPenalty
-    return Math.max(CONFIG.luck.minChance, Math.min(CONFIG.luck.maxChance, chance))
+    // Character grass rules (P1): only Ukko gets a modifier; others are clamped as before.
+    const p = this.ball.position
+    return characterLuckChance(
+      this.identity.playerId,
+      chance,
+      this.grass,
+      isInGrassArea(p.x, p.z, this.course.bounds),
+    )
   }
 
   private releaseShot(): void {
@@ -2008,6 +2034,8 @@ export class WemblyGame {
     this.undoSnapshot = null
     this.strokeKind = 'shot'
     this.turns = 0
+    this.piuha = 0
+    this.pendingPiuha = 0
     this.won = false
     this.gates.forEach(gate => {
       gate.passed = false
@@ -2254,7 +2282,15 @@ export class WemblyGame {
         gate.passed = true
         gate.material.color.setHex(0x71e39a)
         this.wobble = Math.max(wobbleBase[this.wobbleMode], this.wobble - 0.06)
-        this.event(`${gate.label} CLEARED — bonus hit earned.`)
+        const piuha = earnedCurrency(
+          ball.playerId,
+          GATE_PIUHA_REWARD,
+          this.grass,
+          isInGrassArea(p.x, p.z, this.course.bounds),
+        )
+        this.piuha += piuha
+        this.pendingPiuha += piuha
+        this.event(`${gate.label} CLEARED — bonus hit earned. +${piuha} piuha.`)
       } else {
         this.event(`${this.playerName(ball.playerId)}'s ball clears ${gate.label}.`)
       }
