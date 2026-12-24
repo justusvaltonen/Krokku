@@ -39,6 +39,11 @@ export class DevMailer implements Mailer {
 
 const SMTP_TIMEOUT_MS = 15_000
 
+function smtpTlsHost(host: string): tls.ConnectionOptions {
+  // Keep the host for certificate verification; SNI is only for DNS names.
+  return net.isIP(host) ? { host } : { host, servername: host }
+}
+
 interface Reply {
   code: number
   lines: string[]
@@ -58,7 +63,7 @@ class SmtpSession {
   constructor(private readonly settings: SmtpConfig) {
     this.attach(
       settings.secure
-        ? tls.connect({ host: settings.host, port: settings.port, servername: settings.host })
+        ? tls.connect({ ...smtpTlsHost(settings.host), port: settings.port })
         : net.connect({ host: settings.host, port: settings.port }),
     )
   }
@@ -151,7 +156,7 @@ class SmtpSession {
     this.socket.on('error', () => {
       /* the TLS socket reports real errors from here on */
     })
-    const secured = tls.connect({ socket: this.socket, servername: this.settings.host })
+    const secured = tls.connect({ ...smtpTlsHost(this.settings.host), socket: this.socket })
     this.failure = null
     this.attach(secured)
   }
