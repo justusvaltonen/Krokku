@@ -3,7 +3,7 @@
  *
  *   pnpm server        (or pnpm server:dev for reload-on-change)
  *
- * Reads server/.env when present (see server/.env.example), opens + migrates
+ * Reads the repo-root .env when present (see server/.env.example), opens + migrates
  * the SQLite database, then serves the API on PORT. With no .env at all it
  * still boots with safe dev defaults: local DB, log-mode mailer, admin seed
  * only if ADMIN_EMAIL/ADMIN_PASSWORD are set.

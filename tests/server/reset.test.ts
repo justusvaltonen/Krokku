@@ -19,6 +19,22 @@ afterAll(async () => {
 })
 
 describe('forgot password', () => {
+  it('disables password reset in production until real mail is configured', async () => {
+    const prod = await makeTestApp({ NODE_ENV: 'production' })
+    try {
+      await registerPlayer(prod.app, { username: 'no-mail', email: 'no-mail@wembly.local', password: 'lantern-ditch-08' })
+      for (const email of ['no-mail@wembly.local', 'unknown@wembly.local']) {
+        const res = await prod.app.inject({ method: 'POST', url: '/api/auth/forgot', payload: { email } })
+        expect(res.statusCode).toBe(503)
+        expect(res.json().error).toBe('password_reset_not_configured')
+      }
+      expect(prod.mailer.outbox).toHaveLength(0)
+    } finally {
+      await prod.app.close()
+      prod.db.close()
+    }
+  })
+
   it('answers identically for known and unknown addresses, mailing only the known one', async () => {
     const known = await forgot('forgetful@wembly.local')
     const unknown = await forgot('nobody@wembly.local')

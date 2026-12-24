@@ -1,0 +1,14 @@
+{
+	skip_install_trust
+}
+
+{$APP_ORIGIN} {
+	@backend path /api /api/* /auth /auth/*
+	handle @backend {
+		reverse_proxy 127.0.0.1:{$PORT:8787}
+	}
+	handle {
+		root * {$WEMBLY_DIST}
+		file_server
+	}
+}

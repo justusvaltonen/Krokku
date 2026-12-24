@@ -48,6 +48,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   const app = Fastify({
     logger: options.logger ?? false,
+    trustProxy: config.trustLoopbackProxy ? 'loopback' : false,
     // Generous enough for exported course drafts, small enough to bound memory.
     bodyLimit: 2 * 1024 * 1024,
   })
