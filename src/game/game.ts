@@ -51,8 +51,18 @@ import { FINISH_NORM, START_NORM, gatesInOrder, groundY, toWorld } from './world
 import type { WemblyCourse } from './world'
 import { OBJECT_SPECS } from './objectTypes'
 import { resolveObstacle } from './collide'
-import { ROSTER, clubIdentity, cssColor } from './club'
+import { ACTIVE_PLAYER_ID, ROSTER, clubIdentity, cssColor, playerColor } from './club'
 import type { ClubIdentity } from './club'
+import {
+  colourBlindOn,
+  colourMode,
+  colourModeLabel,
+  motionLabel,
+  reducedMotionOn,
+  setColourBlind,
+  setReducedMotion,
+} from './accessibility'
+import type { ColourMode } from './accessibility'
 import { characterLuckChance, earnedCurrency, isInGrassArea } from './characterRules'
 import { MMA_MIKE_ID, MMA_MIKE_PROFILE, airKaratePose, entranceTrack } from './mmaMike'
 import {
@@ -333,6 +343,8 @@ export class WemblyGame {
   private readonly styleBtn = $('style-cycle')
   private readonly partyBtn = $('party-cycle')
   private readonly menuPartyBtn = $('menu-party')
+  private readonly menuColoursBtn = $('menu-colours')
+  private readonly menuMotionBtn = $('menu-motion')
   private readonly scoreboardEl = $('scoreboard')
   private readonly scoreRowsEl = $('score-rows')
   private readonly controlsToggle = $('controls-toggle')
@@ -526,6 +538,7 @@ export class WemblyGame {
     this.loop.start()
     this.initResume()
     this.syncSoundButton()
+    this.syncAccessibilityButtons()
     // Debug handle for browser smoke tests (read-only snapshots via debugState).
     ;(window as unknown as { __wembly?: WemblyGame }).__wembly = this
   }
@@ -589,7 +602,7 @@ export class WemblyGame {
 
     // Hot-seat party: every roster player gets an actor on the bench and a
     // ball on the course; the active player's actor steps out as the striker.
-    this.identity = clubIdentity()
+    this.identity = clubIdentity(ACTIVE_PLAYER_ID, colourMode())
     this.createRosterActors()
     this.setupPartyBalls()
     this.resetBall()
@@ -601,7 +614,7 @@ export class WemblyGame {
     for (const [slot, player] of ROSTER.entries()) {
       const px = bench.x - (slot % 2) * 1.4
       const pz = bench.z + Math.floor(slot / 2) * 1.7
-      const actor = createCharacter(this.scene, px, pz, this.course, clubIdentity(player.id))
+      const actor = createCharacter(this.scene, px, pz, this.course, clubIdentity(player.id, colourMode()))
       actor.userData.setClubVisible(false)
       actor.userData.bench = { x: px, z: pz }
       // Face the course so the group reads as players waiting their turn.
@@ -648,7 +661,7 @@ export class WemblyGame {
     const radius = CONFIG.player.ballRadius
     for (const [index, player] of ROSTER.entries()) {
       const spot = this.startSpot(index)
-      const mesh = createBall(this.scene, spot.x, spot.z, radius, this.course, player.color)
+      const mesh = createBall(this.scene, spot.x, spot.z, radius, this.course, playerColor(player.id, colourMode()))
       const playing = index < this.partySize
       mesh.visible = playing
       this.balls.push({
@@ -699,7 +712,7 @@ export class WemblyGame {
     }
     this.character = actor
     this.mallet = (actor.userData.mallet as THREE.Group) ?? null
-    this.identity = clubIdentity(ball.playerId)
+    this.identity = clubIdentity(ball.playerId, colourMode())
     actor.userData.setClubVisible(true)
     this.applyStylePose()
     this.wireNameplate()
@@ -726,7 +739,7 @@ export class WemblyGame {
       this.hideHandoff()
       return
     }
-    const identity = clubIdentity(playerId)
+    const identity = clubIdentity(playerId, colourMode())
     this.handoff = playerId
     this.handoffNameEl.textContent = identity.playerName
     this.handoffEl.style.setProperty('--player', identity.cssColor)
@@ -781,7 +794,7 @@ export class WemblyGame {
       outcome: string
       blocksPlay: boolean
     } | null
-    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean; finisher: number; move: string | null; awaitingPick: boolean; crowdAwake: boolean; ending: boolean; fade: number } | null
+    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean; cameraActive: boolean; finisher: number; move: string | null; awaitingPick: boolean; crowdAwake: boolean; ending: boolean; fade: number } | null
     hittingStyle: { id: string; label: string; speedMul: number; extraSpreadRad: number; mirrored: boolean }
     ball: { x: number; z: number }
     aimAngle: number
@@ -793,8 +806,10 @@ export class WemblyGame {
     party: {
       size: number
       activePlayerId: string
-      players: { playerId: string; name: string; x: number; z: number; cleared: number; finished: boolean; sitOut: number }[]
+      players: { playerId: string; name: string; x: number; z: number; cleared: number; finished: boolean; sitOut: number; color: number; cssColor: string }[]
     }
+    accessibility: { colourMode: ColourMode; colourBlind: boolean; reducedMotion: boolean }
+    camera: { x: number; y: number; z: number }
     touching: {
       rule: string
       awaiting: boolean
@@ -837,16 +852,27 @@ export class WemblyGame {
       party: {
         size: this.partySize,
         activePlayerId: this.identity.playerId,
-        players: this.balls.filter(ball => ball.playing).map(ball => ({
-          playerId: ball.playerId,
-          name: this.playerName(ball.playerId),
-          x: ball.mesh.position.x,
-          z: ball.mesh.position.z,
-          cleared: ball.cleared,
-          finished: ball.finished,
-          sitOut: ball.sitOut,
-        })),
+        players: this.balls.filter(ball => ball.playing).map(ball => {
+          const color = (ball.mesh.material as THREE.MeshStandardMaterial).color.getHex()
+          return {
+            playerId: ball.playerId,
+            name: this.playerName(ball.playerId),
+            x: ball.mesh.position.x,
+            z: ball.mesh.position.z,
+            cleared: ball.cleared,
+            finished: ball.finished,
+            sitOut: ball.sitOut,
+            color,
+            cssColor: cssColor(color),
+          }
+        }),
       },
+      accessibility: {
+        colourMode: colourMode(),
+        colourBlind: colourBlindOn(),
+        reducedMotion: reducedMotionOn(),
+      },
+      camera: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
       touching: {
         rule: TOUCHING.ruleName,
         awaiting: this.touchingChoice !== null,
@@ -857,7 +883,7 @@ export class WemblyGame {
       },
       handoff: this.handoff
         ? (() => {
-            const id = clubIdentity(this.handoff)
+            const id = clubIdentity(this.handoff, colourMode())
             return { playerId: this.handoff, name: id.playerName, cssColor: id.cssColor }
           })()
         : null,
@@ -913,6 +939,7 @@ export class WemblyGame {
             beat: beatAt(this.wrestlingStage.version, this.wrestlingTime),
             visible: this.wrestlingStage.group.visible,
             cameraOn: this.wrestlingCamOn,
+            cameraActive: this.wrestlingStage.group.visible && this.wrestlingCamOn && !reducedMotionOn(),
             finisher: this.wrestlingPick + 1,
             move: STAGE_MOVES[this.wrestlingPick]?.id ?? null,
             awaitingPick: this.wrestlingAwaitingPick,
@@ -1542,6 +1569,7 @@ export class WemblyGame {
 
   private showWrestlingStage(): void {
     if (!this.wrestlingStage) return
+    if (reducedMotionOn()) this.wrestlingTime = 0
     this.wrestlingStage.group.visible = true
     this.wrestlingStage.setCrowd(this.wrestling ? crowdAwake(this.wrestling) : false)
     this.wrestlingStopAt = STAGE_INTRO_END
@@ -1566,6 +1594,12 @@ export class WemblyGame {
     const stage = this.wrestlingStage
     const w = this.wrestling
     if (!stage || !w) {
+      this.updateWrestlingMove()
+      return
+    }
+    if (reducedMotionOn()) {
+      // Reduced motion: hold the stage on its first frame; hide it when the event ends.
+      if (stage.group.visible && w.ended) this.hideWrestlingStage()
       this.updateWrestlingMove()
       return
     }
@@ -1942,6 +1976,58 @@ export class WemblyGame {
     const on = soundOn()
     this.soundBtn.textContent = on ? 'SOUND: ON' : 'SOUND: OFF'
     this.soundBtn.setAttribute('aria-pressed', String(on))
+  }
+
+  /** Title screen accessibility switches (F10): palette + reduced motion. */
+  toggleColourBlind(): void {
+    const on = setColourBlind(!colourBlindOn())
+    this.applyAccessibility()
+    this.event(on ? 'Colour-blind-safe player colours ON.' : 'Player colours back to standard.')
+  }
+
+  toggleReducedMotion(): void {
+    const on = setReducedMotion(!reducedMotionOn())
+    this.syncAccessibilityButtons()
+    this.event(on ? 'Reduced motion ON — steady camera and a still wrestling stage.' : 'Reduced motion OFF.')
+  }
+
+  private syncAccessibilityButtons(): void {
+    const colour = colourBlindOn()
+    this.menuColoursBtn.textContent = colourModeLabel(colour)
+    this.menuColoursBtn.setAttribute('aria-pressed', String(colour))
+    const motion = reducedMotionOn()
+    this.menuMotionBtn.textContent = motionLabel(motion)
+    this.menuMotionBtn.setAttribute('aria-pressed', String(motion))
+  }
+
+  /** Repaint every party view (balls, clubs, scoreboard, nameplate, handoff). */
+  private applyAccessibility(): void {
+    const mode = colourMode()
+    const other: ColourMode = mode === 'standard' ? 'colour-blind' : 'standard'
+    for (const ball of this.balls) {
+      const material = ball.mesh.material as THREE.MeshStandardMaterial
+      material.color.setHex(playerColor(ball.playerId, mode))
+    }
+    for (const [id, actor] of this.actors) {
+      const from = clubIdentity(id, other)
+      const to = clubIdentity(id, mode)
+      actor.traverse(object => {
+        const mesh = object as THREE.Mesh
+        const raw = mesh.material as THREE.Material | THREE.Material[] | undefined
+        if (!raw) return
+        for (const material of Array.isArray(raw) ? raw : [raw]) {
+          const color = (material as THREE.MeshStandardMaterial).color
+          if (!color) continue
+          const hex = color.getHex()
+          if (hex === from.color) color.setHex(to.color)
+          else if (hex === from.shaftAccentColor) color.setHex(to.shaftAccentColor)
+        }
+      })
+    }
+    this.scoreSig = ''
+    this.applyActivePlayer(this.activeIndex)
+    if (this.handoff) this.handoffEl.style.setProperty('--player', clubIdentity(this.handoff, mode).cssColor)
+    this.syncAccessibilityButtons()
   }
 
   /** Show or hide the key list; the action buttons stay visible either way. */
@@ -2545,7 +2631,7 @@ export class WemblyGame {
   private updateCamera(delta: number): void {
     const w = this.wrestling
     const stage = this.wrestlingStage
-    if (stage && w && stage.group.visible && this.wrestlingCamOn) {
+    if (stage && w && stage.group.visible && this.wrestlingCamOn && !reducedMotionOn()) {
       const shot = cameraFor(WRESTLING_SPECTACLE_ID, this.wrestlingTime)
       const base = stage.group.position
       // The stage is turned half around, so local (x, z) maps to world (-x, -z).
@@ -2616,7 +2702,8 @@ export class WemblyGame {
         const tags =
           (turn ? '<em class="turn">TURN</em>' : '') +
           (medicating ? '<em class="medic" title="Urgent medicating: misses the next turn">MEDICATING</em>' : '')
-        return `<li class="score-row${turn ? ' active' : ''}" data-player-id="${ball.playerId}" data-turn="${turn}" data-medicating="${medicating}" style="--player:${cssColor(player?.color ?? 0x4fa3d1)}"><span class="score-dot"></span><span class="score-name">${player?.name ?? ball.playerId}</span><span class="score-gates" title="Gates passed">${Math.min(ball.cleared, this.gates.length)} / ${this.gates.length}</span>${tags}</li>`
+        const colour = cssColor(playerColor(ball.playerId, colourMode()))
+        return `<li class="score-row${turn ? ' active' : ''}" data-player-id="${ball.playerId}" data-turn="${turn}" data-medicating="${medicating}" style="--player:${colour}"><span class="score-dot"></span><span class="score-name">${player?.name ?? ball.playerId}</span><span class="score-gates" title="Gates passed">${Math.min(ball.cleared, this.gates.length)} / ${this.gates.length}</span>${tags}</li>`
       })
       .join('')
   }

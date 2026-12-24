@@ -54,7 +54,8 @@ pnpm smokes
 | 10 | `verify-wrestling.mjs` | B8 wrestling at the Big Tree: forced trigger/no-trigger, DQ + vote tally, real shot advances the round, 3/3 wait vote blocks play, event end + reset | runner's preview + temporary API |
 | 11 | `verify-touching.mjs` | Multiplayer turn rules: solo default + P picks the 5-player party, turn rotation, ball-ball contact, Balls Touching prompt (extra shot vs Newton's cradle), clean blast, foot hit + urgent medicating sit-out | runner's preview + temporary API |
 | 12 | `verify-menu.mjs` | Title screen: START, party size up to six players, HOW TO PLAY (tutorial over the menu), editor entry; keys are ignored while the menu is open | runner's preview + temporary API |
-| 13 | `verify-visual.mjs` | F8 visual regression: key views (play, editor, 5-player party HUD, party handoff, first-run tutorial, win state, Balls Touching prompt) compared with the committed references in `tests/visual/<platform>/` (`linux/` in CI, `win32/` locally on Windows) — 4x4 block averages, channel tolerance 18, at most 2% changed blocks | runner's preview + temporary API + Google web fonts (DM Mono, Space Grotesk) |
+| 13 | `verify-accessibility.mjs` | F10 accessibility: title screen colour/motion switches, colour-blind-safe colours in balls, scoreboard rows, nameplates, handoff and clubs, persistence across reloads, reduced motion freezing the wrestling stage and keeping the camera still | runner's preview + temporary API |
+| 14 | `verify-visual.mjs` | F8 visual regression: key views (play, editor, 5-player party HUD, party handoff, first-run tutorial, win state, Balls Touching prompt) compared with the committed references in `tests/visual/<platform>/` (`linux/` in CI, `win32/` locally on Windows) — 4x4 block averages, channel tolerance 18, at most 2% changed blocks | runner's preview + temporary API + Google web fonts (DM Mono, Space Grotesk) |
 
 ## Running one smoke manually
 

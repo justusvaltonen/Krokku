@@ -4,6 +4,7 @@ Session topic: **Croquette game collaboration with Manus**.
 Compiled 2026-10-13 after the daily build failed.
 
 ## Progress log (local rebuild — Freebuff)
+- ✅ **Accessibility switches (F10, colour + motion)** — new `src/game/accessibility.ts` (pure palette mode + persisted switches in localStorage `wembly.colourMode` / `wembly.reducedMotion`). Title screen gains `PLAYER COLOURS: STANDARD / COLOUR-BLIND SAFE` and `MOTION: FULL / REDUCED`. The colour-blind-safe palette uses Okabe-Ito colours (`colourBlindColor` per roster player in `club.ts`) and repaints balls, scoreboard rows, nameplates, handoff prompt and clubs. Reduced motion skips the wrestling stage camera move and holds the stage on its first frame. Tests: [tests/accessibility.test.ts](tests/accessibility.test.ts) (10 tests); browser smoke [verify-accessibility.mjs](verify-accessibility.mjs). Defaults keep the standard look, so visual references do not change.
 - ✅ **Simple main menu (title screen)** — `#main-menu` overlay in `src/ui.ts` (WEMBLY title,
   START GAME, PARTY SIZE 1–6, HOW TO PLAY, LEVEL EDITOR); styles in `src/styles/main.css`.
   `src/main.ts` wires the buttons; `src/game/game.ts` ignores game keys while the menu is open
@@ -496,8 +497,10 @@ first concrete step below (F1).
       platform. Runs in `pnpm smokes` and CI.
 - [ ] **F9. Performance budget check.** Frame-time limit on a low-end profile
       checked in CI.
-- [ ] **F10. Accessibility options.** Key remapping, reduced-motion switch,
-      colour-blind-safe player colours.
+- [ ] **F10. Accessibility options.** Reduced-motion switch (camera move +
+      wrestling show) and colour-blind-safe player colours are done (title screen
+      switches, `src/game/accessibility.ts`, `verify-accessibility.mjs`). Remaining:
+      key remapping.
 - [ ] **F11. Replay and highlights.** Save each shot's start state and inputs,
       then play it back alone or share it.
 - [ ] **F12. Challenge / course of the day mode.** Published courses with

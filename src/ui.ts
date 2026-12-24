@@ -101,6 +101,8 @@ export function setUi(): void {
         <div class="menu-actions">
           <button id="menu-start" class="primary" type="button">START GAME</button>
           <button id="menu-party" type="button">PARTY SIZE: 1 PLAYER</button>
+          <button id="menu-colours" type="button" aria-pressed="false">PLAYER COLOURS: STANDARD</button>
+          <button id="menu-motion" type="button" aria-pressed="false">MOTION: FULL</button>
           <button id="menu-how" type="button">HOW TO PLAY</button>
           <button id="menu-editor" type="button">LEVEL EDITOR</button>
         </div>
