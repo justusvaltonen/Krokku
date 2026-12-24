@@ -5,7 +5,8 @@
  *   2. game keys are ignored while the title screen covers the game
  *   3. party size cycles on the title screen up to the full six-player roster and wraps
  *   4. HOW TO PLAY opens the tutorial over the title screen; SKIP closes it and keeps the menu
- *   5. START hides the title screen, unlocks the HUD, and a real shot registers
+ *   5. START hides the title screen, keeps the party picked on it, the handoff
+ *      shows who plays next, a real shot passes the turn, and the HUD follows
  *   6. LEVEL EDITOR leaves the title screen for the editor
  * Zero console/page/HTTP errors required throughout.
  */
@@ -93,6 +94,16 @@ check(
   'title screen party button shows one player again',
 )
 
+// The menu party size starts a real two-player hot-seat game after START.
+await page.click('#menu-party')
+await page.waitForTimeout(150)
+state = await snap()
+check(state.party.size === 2, `title screen picks a two-player party (got ${state.party.size})`)
+check(
+  (await page.locator('#menu-party').innerText()).trim() === 'PARTY SIZE: 2 PLAYERS',
+  'title screen party button shows two players',
+)
+
 // --- 4. HOW TO PLAY opens the tutorial over the menu ------------------------
 await page.click('#menu-how')
 await page.waitForSelector('#tutorial:not(.hidden)', { timeout: 5000 })
@@ -103,7 +114,7 @@ await page.waitForTimeout(150)
 check(await page.locator('#tutorial').isHidden(), 'SKIP closes the tutorial')
 check(await menuOpen(), 'title screen stays after closing the tutorial')
 
-// --- 5. START unlocks the game and a real shot registers --------------------
+// --- 5. START unlocks the game and a real shot passes the turn -------------- 
 await page.click('#menu-start')
 await page.waitForFunction(() => document.getElementById('main-menu')?.classList.contains('hidden'), null, {
   timeout: 5000,
@@ -111,6 +122,27 @@ await page.waitForFunction(() => document.getElementById('main-menu')?.classList
 check(!(await menuOpen()), 'START hides the title screen')
 state = await snap()
 check(state.menuOpen === false, 'game state reports the title screen closed')
+check(state.party.size === 2 && state.party.players.length === 2, 'the two-player party from the title screen is on the course')
+check(await page.locator('#scoreboard').isVisible(), 'the party scoreboard shows after START')
+const handoff = () =>
+  page.evaluate(() => {
+    const el = document.getElementById('handoff')
+    return {
+      visible: !el.classList.contains('hidden'),
+      title: document.getElementById('handoff-name').textContent.trim(),
+      label: document.querySelector('#handoff .handoff-next span:last-child')?.textContent.trim() ?? '',
+    }
+  })
+let next = await handoff()
+check(next.visible === true, 'the pass-the-device prompt shows after START')
+check(
+  next.title === 'Generic Croquet Player' && next.label === 'NEXT TURN',
+  `HUD shows who plays next (got "${next.label}" / "${next.title}")`,
+)
+await page.screenshot({ path: `${SHOTS}/menu-started.png` })
+await page.locator('#handoff-start').click()
+await page.waitForTimeout(100)
+check((await handoff()).visible === false, 'START TURN closes the prompt')
 await page.locator('#controls-toggle').click()
 check(await page.locator('#controls-keys').isVisible(), 'HUD is usable after START (key list opens)')
 await page.locator('#controls-toggle').click()
@@ -120,9 +152,23 @@ await page.keyboard.up('Space')
 await page
   .waitForFunction(() => Number(document.getElementById('turns')?.textContent ?? 0) > 0, { timeout: 8000 })
   .catch(() => {})
+const passed = await page
+  .waitForFunction(() => window.__wembly.debugState().party.activePlayerId === 'rest-api', null, { timeout: 10000 })
+  .then(() => true)
+  .catch(() => false)
 state = await snap()
 check(state.turns === 1, `a real shot registers after START (turns ${state.turns})`)
-await page.screenshot({ path: `${SHOTS}/menu-started.png` })
+check(passed && state.party.activePlayerId === 'rest-api', `the turn passes to REST-API after the shot (got ${state.party.activePlayerId})`)
+check((await page.locator('#player-name').innerText()).trim() === 'REST-API', 'the nameplate follows the active player')
+next = await handoff()
+check(
+  next.visible === true && next.title === 'REST-API' && next.label === 'NEXT TURN',
+  `HUD shows the next player after the turn changes (got "${next.title}")`,
+)
+const turnRow = await page
+  .$eval('#scoreboard .score-row[data-turn="true"]', el => el.dataset.playerId)
+  .catch(() => null)
+check(turnRow === 'rest-api', `scoreboard marks REST-API for the new turn (got ${turnRow})`)
 
 // --- 6. LEVEL EDITOR leaves the title screen for the editor -----------------
 await page.goto(BASE, { waitUntil: 'domcontentloaded' })

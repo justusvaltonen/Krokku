@@ -208,6 +208,16 @@ describe('nextTurn — hot-seat turn rotation', () => {
     expect(nextTurn(slots(), 0).skipped).toEqual([])
   })
 
+  it('alternates two players in a two-player party (menu party size 2)', () => {
+    const two = slots().slice(0, 2)
+    const first = nextTurn(two, 0)
+    expect(first.index).toBe(1)
+    expect(first.skipped).toEqual([])
+    const second = nextTurn(first.slots, first.index)
+    expect(second.index).toBe(0)
+    expect(second.skipped).toEqual([])
+  })
+
   it('skips finished players', () => {
     const result = nextTurn(slots({ 'rest-api': { finished: true }, crazyjew666: { finished: true } }), 0)
     expect(result.index).toBe(3)
