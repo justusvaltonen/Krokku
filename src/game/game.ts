@@ -368,7 +368,8 @@ export class WemblyGame {
   private angle = 0.35
   private handleHeight = 0.2
   private power = 0
-  private charging = false
+  private chargeSource: 'keyboard' | 'canvas' | 'button' | null = null
+  private get charging(): boolean { return this.chargeSource !== null }
   private shotInMotion = false
   private striking = false
   private strikeTime = 0
@@ -1088,8 +1089,7 @@ export class WemblyGame {
     this.striking = false
     this.strikeTime = 0
     this.pendingVelocity = null
-    this.charging = false
-    this.power = 0
+    this.cancelCharge()
     this.touchingChoice = null
     this.strokeKind = 'shot'
     this.status.classList.remove('win')
@@ -1217,8 +1217,7 @@ export class WemblyGame {
     this.striking = false
     this.strikeTime = 0
     this.pendingVelocity = null
-    this.charging = false
-    this.power = 0
+    this.cancelCharge()
     this.skillshotArmed = false
     this.touchingChoice = null
     this.strokeKind = 'shot'
@@ -1670,6 +1669,32 @@ export class WemblyGame {
     this.updateWrestlingMove()
   }
 
+  private shotInputCovered(): boolean {
+    return this.menuOpen || this.tutorialOpen || !!this.handoff ||
+      !this.luckModal.classList.contains('hidden') || !$('account-modal').classList.contains('hidden')
+  }
+
+  private adjustAim(direction: number, fine = false): void {
+    this.angle += direction * (fine ? 0.01 : 0.045)
+  }
+
+  private adjustHandle(direction: number, fine = false): void {
+    this.handleHeight = THREE.MathUtils.clamp(this.handleHeight + direction * (fine ? 0.01 : 0.05), 0.05, 1.1)
+  }
+
+  private beginCharge(source: NonNullable<WemblyGame['chargeSource']>, releaseHint: string): boolean {
+    if (this.shotInputCovered() || this.shotInMotion || this.won || this.charging || this.striking || this.refuseBlockedShot()) return false
+    this.chargeSource = source
+    this.power = 0
+    this.event(`Charging… ${releaseHint}`)
+    return true
+  }
+
+  private cancelCharge(): void {
+    this.chargeSource = null
+    this.power = 0
+  }
+
   private addInput(): void {
     window.addEventListener('keydown', event => {
       // The tutorial overlay owns the keyboard while it is open: Space/Enter
@@ -1685,10 +1710,10 @@ export class WemblyGame {
         return
       }
       if (this.menuOpen) return
-      if (event.code === 'ArrowLeft' || event.code === 'KeyA') this.angle -= event.shiftKey ? 0.01 : 0.045
-      if (event.code === 'ArrowRight' || event.code === 'KeyD') this.angle += event.shiftKey ? 0.01 : 0.045
-      if (event.code === 'ArrowUp' || event.code === 'KeyW') this.handleHeight = Math.min(1.1, this.handleHeight + (event.shiftKey ? 0.01 : 0.05))
-      if (event.code === 'ArrowDown' || event.code === 'KeyS') this.handleHeight = Math.max(0.05, this.handleHeight - (event.shiftKey ? 0.01 : 0.05))
+      if (event.code === 'ArrowLeft' || event.code === 'KeyA') this.adjustAim(-1, event.shiftKey)
+      if (event.code === 'ArrowRight' || event.code === 'KeyD') this.adjustAim(1, event.shiftKey)
+      if (event.code === 'ArrowUp' || event.code === 'KeyW') this.adjustHandle(1, event.shiftKey)
+      if (event.code === 'ArrowDown' || event.code === 'KeyS') this.adjustHandle(-1, event.shiftKey)
       if (event.code === 'KeyC') this.rig.reset(this.defaultCamDistance)
       if (event.code === 'KeyQ') this.rig.rotate(-1)
       if (event.code === 'KeyE') this.rig.rotate(1)
@@ -1723,30 +1748,62 @@ export class WemblyGame {
           if (!event.repeat) this.dismissHandoff()
           return
         }
-        if (!this.shotInMotion && !this.won && !this.luckModal.classList.contains('hidden')) return
-        if (!this.shotInMotion && !this.won && !this.charging && !this.striking) {
-          if (this.refuseBlockedShot()) return
-          this.charging = true
-          this.power = 0
-          this.event('Charging… release SPACE to strike.')
-        }
+        if (!event.repeat) this.beginCharge('keyboard', 'release SPACE to strike.')
       }
     })
     window.addEventListener('keyup', event => {
-      if (event.code === 'Space' && this.charging) this.releaseShot()
+      if (event.code === 'Space' && this.chargeSource === 'keyboard') this.releaseShot()
       if (event.code === 'KeyN' && !this.luckModal.classList.contains('hidden')) this.closeLuckshot(false)
       if (event.code === 'KeyY' && !this.luckModal.classList.contains('hidden')) this.closeLuckshot(true)
     })
     this.renderer.domElement.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || this.shotInMotion || this.won || this.striking || this.handoff || this.tutorialOpen || this.menuOpen || !this.luckModal.classList.contains('hidden')) return
-      if (this.refuseBlockedShot()) return
-      this.charging = true
-      this.power = 0
-      this.event('Charging… release mouse to strike.')
+      if (event.button === 0 && event.pointerType !== 'touch') this.beginCharge('canvas', 'release mouse to strike.')
     })
     this.renderer.domElement.addEventListener('pointerup', event => {
-      if (event.button === 0 && this.charging) this.releaseShot()
+      if (event.button === 0 && event.pointerType !== 'touch' && this.chargeSource === 'canvas') this.releaseShot()
     })
+
+    const touchActions = {
+      'touch-left': () => this.adjustAim(-1),
+      'touch-right': () => this.adjustAim(1),
+      'touch-lower': () => this.adjustHandle(-1),
+      'touch-raise': () => this.adjustHandle(1),
+    }
+    for (const [id, adjust] of Object.entries(touchActions)) {
+      $(id).addEventListener('click', () => { if (!this.shotInputCovered()) adjust() })
+    }
+    const strike = $('touch-strike')
+    let pointer: number | null = null
+    const finishTouch = (shoot: boolean): void => {
+      pointer = null
+      if (this.chargeSource !== 'button') return
+      if (shoot) this.releaseShot()
+      else {
+        this.cancelCharge()
+        this.event('Shot cancelled.')
+      }
+    }
+    strike.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || pointer !== null) return
+      if (!this.beginCharge('button', 'release to strike.')) return
+      pointer = event.pointerId
+      strike.setPointerCapture(pointer)
+    })
+    strike.addEventListener('pointerup', event => { if (pointer === event.pointerId) finishTouch(true) })
+    for (const type of ['pointercancel', 'lostpointercapture'] as const) {
+      strike.addEventListener(type, event => { if (pointer === event.pointerId) finishTouch(false) })
+    }
+    strike.addEventListener('contextmenu', event => event.preventDefault())
+    strike.addEventListener('click', event => {
+      // A keyboard or assistive activation without a pointer takes a minimum-power shot.
+      if (event.detail === 0 && this.beginCharge('button', 'striking now.')) this.releaseShot()
+    })
+    const cancelInput = (): void => {
+      if (pointer !== null) finishTouch(false)
+      if (this.charging) this.cancelCharge()
+    }
+    window.addEventListener('blur', cancelInput)
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancelInput() })
 
     // Free camera: wheel zoom, right-drag orbit, middle- or shift+right-drag strafe.
     this.renderer.domElement.addEventListener('contextmenu', event => event.preventDefault())
@@ -1843,6 +1900,7 @@ export class WemblyGame {
   private openTutorial(step = 0): void {
     this.tutorialStep = clampTutorialStep(step)
     this.tutorialOpen = true
+    this.cancelCharge()
     this.tutorialEl.classList.remove('hidden')
     this.renderTutorial()
   }
@@ -1852,8 +1910,13 @@ export class WemblyGame {
     const last = this.tutorialStep >= TUTORIAL_STEPS.length - 1
     this.tutorialCountEl.textContent = step.eyebrow
     this.tutorialTitleEl.textContent = step.title
-    this.tutorialBodyEl.textContent = step.body
-    this.tutorialKeysEl.innerHTML = step.keys.map(key => `<kbd>${key}</kbd>`).join('')
+    const touch = window.matchMedia('(any-pointer: coarse)').matches
+    this.tutorialBodyEl.textContent = touch && step.id === 'shoot'
+      ? 'Press and hold HOLD TO STRIKE to charge the mallet. Lift your finger to swing.'
+      : step.body
+    const keys = touch && step.id === 'aim' ? ['← → Aim', '↓ ↑ Handle']
+      : touch && step.id === 'shoot' ? ['Hold to strike'] : step.keys
+    this.tutorialKeysEl.innerHTML = keys.map(key => `<kbd>${key}</kbd>`).join('')
     this.tutorialNext.textContent = last ? 'GOT IT' : 'NEXT'
   }
 
@@ -1869,8 +1932,7 @@ export class WemblyGame {
   /** Close the tutorial and remember it is done (unless the caller opts out). */
   private closeTutorial(markSeen = true): void {
     this.tutorialOpen = false
-    this.charging = false
-    this.power = 0
+    this.cancelCharge()
     this.tutorialEl.classList.add('hidden')
     if (markSeen) markTutorialSeen()
   }
@@ -1976,9 +2038,12 @@ export class WemblyGame {
   }
 
   private releaseShot(): void {
-    if (!this.charging || this.shotInMotion || this.won) return
-    this.charging = false
-    if (this.refuseBlockedShot()) return
+    if (!this.charging) return
+    if (this.shotInputCovered() || this.shotInMotion || this.won || this.refuseBlockedShot()) {
+      this.cancelCharge()
+      return
+    }
+    this.chargeSource = null
     // A finished event's banner leaves on the next real shot.
     if (this.wrestling?.ended) {
       this.wrestling = null
@@ -2065,6 +2130,7 @@ export class WemblyGame {
 
   /** Reset every player's ball to its start spot and give the course to player 0. */
   private resetBall(): void {
+    this.cancelCharge()
     const radius = CONFIG.player.ballRadius
     for (const [index, ball] of this.balls.entries()) {
       const spot = this.startSpot(index)

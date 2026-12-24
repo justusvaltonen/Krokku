@@ -85,6 +85,13 @@ export function setUi(): void {
         <div class="event" id="event">Wembly is ready.</div>
       </section>
     </main>
+    <section class="touch-controls" aria-label="Touch shot controls">
+      <button id="touch-left" type="button" aria-label="Aim left">←</button>
+      <button id="touch-right" type="button" aria-label="Aim right">→</button>
+      <button id="touch-lower" type="button" aria-label="Lower handle">↓</button>
+      <button id="touch-raise" type="button" aria-label="Raise handle">↑</button>
+      <button id="touch-strike" type="button">Hold to strike</button>
+    </section>
     <footer class="legend"><span class="dot gold"></span> gates <span class="dot red"></span> player balls <span class="dot blue"></span> sacred bicycle <span class="dot coral"></span> movable chair</footer>
     <div id="main-menu" class="main-menu" role="dialog" aria-modal="true" aria-labelledby="menu-title">
       <div class="menu-card">

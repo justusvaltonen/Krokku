@@ -226,6 +226,42 @@ button:hover { background: rgba(255, 211, 92, .12); }
   .telemetry-grid strong { font-size: 11px; }
 }
 
+
+.touch-controls { display: none; }
+@media (any-pointer: coarse) {
+  .touch-controls {
+    position: absolute;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: min(460px, calc(100% - max(8px, env(safe-area-inset-left)) - max(8px, env(safe-area-inset-right))));
+    margin-inline: auto;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(44px, 1fr)) minmax(96px, 2fr);
+    gap: 4px;
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .touch-controls button { min-height: 48px; margin: 0; background: var(--panel); font-size: 15px; }
+  .touch-controls button:active { background: #4a442c; }
+  #touch-strike { font-size: 11px; }
+  .hud { bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px)); }
+  .legend { display: none; }
+  .wrestling { bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px)); }
+}
+
+@media (any-pointer: coarse) and (max-width: 720px) and (orientation: portrait) {
+  .hud { top: auto; max-height: 36dvh; gap: 4px; }
+  .telemetry, .shot-panel { padding: 6px 10px; }
+  .telemetry .card-label, .shot-panel .card-label, .shot-panel .style-preview { display: none; }
+  .telemetry-grid, .telemetry-actions { margin-top: 4px; }
+  .shot-panel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .shot-panel .readout { display: block; margin: 0; }
+  .shot-panel .event { grid-column: 1 / -1; margin: 0; }
+}
+
 /* --- Account panel (server-side accounts, sync, drafts, admin) ---------- */
 .account-btn {
   /* #ui is pointer-events:none — the topbar control must opt back in. */
@@ -316,6 +352,7 @@ button.link.danger { color: var(--coral); }
   color: var(--mint);
   font: 500 10px/1.5 'DM Mono', monospace;
 }
+
 .account-msg.error { border-color: rgba(241, 120, 95, .45); background: rgba(241, 120, 95, .08); color: var(--coral); }
 @media (max-width: 720px) {
   .account-btn { width: auto; padding: 6px 9px; font-size: 9px; }
