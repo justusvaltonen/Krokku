@@ -139,6 +139,9 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
 
   // --- forgotten password ---------------------------------------------------
   app.post('/api/auth/forgot', async (request, reply) => {
+    if (ctx.config.production && ctx.config.mailMode !== 'smtp') {
+      throw new HttpError(503, 'password_reset_not_configured', 'Password reset is not configured on this server.')
+    }
     const body = readBody(request)
     const email = readString(body, 'email', 320).trim().toLowerCase()
     rateLimit(ctx, request, 'forgot-ip', ctx.config.rateLimits.forgotIp, 10 * 60_000)

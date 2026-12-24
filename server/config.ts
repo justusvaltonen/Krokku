@@ -41,6 +41,7 @@ export interface ServerConfig {
   dbPath: string
   /** Public origin of the client app — reset links + OAuth redirect base. */
   appOrigin: string
+  trustLoopbackProxy: boolean
   production: boolean
   /** Secure cookie flag: always true in production, false on plain-http dev. */
   secureCookies: boolean
@@ -93,6 +94,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     port: Number(str(env.PORT)) || 8787,
     dbPath: str(env.DB_PATH) || 'server/data/wembly.db',
     appOrigin: str(env.APP_ORIGIN) || 'http://localhost:5173',
+    trustLoopbackProxy: str(env.TRUST_LOOPBACK_PROXY) === '1',
     production,
     secureCookies: production,
     admin: adminEmail && adminPassword ? { email: adminEmail, username: str(env.ADMIN_USERNAME) || 'admin', password: adminPassword } : null,
