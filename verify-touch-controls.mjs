@@ -55,6 +55,7 @@ try {
   }, initial.ball)
   console.log('PASS — releasing takes one shot and moves the ball')
   assert.deepEqual(errors, [], 'no uncaught game errors')
+  await page.close()
 
   const desktop = await browser.newPage()
   await desktop.goto(base)
