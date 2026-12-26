@@ -4,6 +4,9 @@ Session topic: **Croquette game collaboration with Manus**.
 Compiled 2026-10-13 after the daily build failed.
 
 ## Progress log (local rebuild — Freebuff)
+- ✅ **Performance budget check (F9)** — new `src/game/perfBudget.ts` (pure: low-end profile, frame-time limits, `summarizeFrameTimes`, `checkFrameBudget`, `FrameWindow`). The game loop records every frame interval; `debugPerf` reports the summary and the budget verdict. Browser smoke [verify-performance.mjs](verify-performance.mjs) runs a five-player party and one real shot with the CPU throttled 4x at 960x600, then asserts the budget (enough frames, mean ≤ 80 ms, p95 ≤ 110 ms, worst ≤ 220 ms; measured about 57 ms mean on the dev laptop). Runs in `pnpm smokes` / CI. Tests: [tests/perf-budget.test.ts](tests/perf-budget.test.ts) (9 tests).
+- ✅ **Key remapping (F10, last open item)** — new `src/game/keymap.ts` (pure keymap + guarded localStorage `wembly.keyMap`): ten remappable controls (`aim-left/right`, `handle-up/down`, `strike`, `luckshot`, `style`, `undo`, `vectors`, `party`) with default keys. Title screen gains `CHANGE KEYS`: a small panel lists each control, captures a new key press, rejects reserved keys (Esc, Enter, arrows, camera keys, digits for picks, R/G/Z/T/K/Y/N), swaps keys on a clash and has `RESET KEYS`. Arrow keys stay as extra aim/handle keys. The controls card, style/party/undo buttons and strike hint follow the bound keys. Tests: [tests/keymap.test.ts](tests/keymap.test.ts) (10 tests); browser smoke checks added to [verify-accessibility.mjs](verify-accessibility.mjs) (real shot on the new strike key, old key inert, swap, persistence, reset).
+- ✅ **Accessibility switches (F10, colour + motion)** — new `src/game/accessibility.ts` (pure palette mode + persisted switches in localStorage `wembly.colourMode` / `wembly.reducedMotion`). Title screen gains `PLAYER COLOURS: STANDARD / COLOUR-BLIND SAFE` and `MOTION: FULL / REDUCED`. The colour-blind-safe palette uses Okabe-Ito colours (`colourBlindColor` per roster player in `club.ts`) and repaints balls, scoreboard rows, nameplates, handoff prompt and clubs. Reduced motion skips the wrestling stage camera move and holds the stage on its first frame. Tests: [tests/accessibility.test.ts](tests/accessibility.test.ts) (10 tests); browser smoke [verify-accessibility.mjs](verify-accessibility.mjs). Defaults keep the standard look, so visual references do not change.
 - ✅ **Simple main menu (title screen)** — `#main-menu` overlay in `src/ui.ts` (WEMBLY title,
   START GAME, PARTY SIZE 1–6, HOW TO PLAY, LEVEL EDITOR); styles in `src/styles/main.css`.
   `src/main.ts` wires the buttons; `src/game/game.ts` ignores game keys while the menu is open
@@ -494,10 +497,19 @@ first concrete step below (F1).
       `shots-verify/visual-<name>.png`; CI uploads those as the `visual-shots`
       artifact. Refresh references with `node verify-visual.mjs --update` on the
       platform. Runs in `pnpm smokes` and CI.
-- [ ] **F9. Performance budget check.** Frame-time limit on a low-end profile
-      checked in CI.
-- [ ] **F10. Accessibility options.** Key remapping, reduced-motion switch,
-      colour-blind-safe player colours.
+- [x] **F9. Performance budget check.** ✅ Done: `src/game/perfBudget.ts` (pure:
+      low-end profile, frame-time limits, `summarizeFrameTimes`,
+      `checkFrameBudget`, `FrameWindow`); the game loop records every frame
+      interval and `debugPerf` reports the summary + verdict. Browser smoke
+      `verify-performance.mjs` runs a five-player shot with the CPU throttled
+      4x at 960x600 and checks the budget (enough frames, mean ≤ 80 ms,
+      p95 ≤ 110 ms, worst ≤ 220 ms). Runs in `pnpm smokes` / CI; unit tests in
+      `tests/perf-budget.test.ts`.
+- [x] **F10. Accessibility options.** ✅ Done: reduced-motion switch (camera move +
+      wrestling show) and colour-blind-safe player colours (title screen
+      switches, `src/game/accessibility.ts`), plus key remapping (`CHANGE KEYS`
+      panel on the title screen, `src/game/keymap.ts`, `tests/keymap.test.ts`).
+      Covered by `verify-accessibility.mjs`.
 - [ ] **F11. Replay and highlights.** Save each shot's start state and inputs,
       then play it back alone or share it.
 - [ ] **F12. Challenge / course of the day mode.** Published courses with

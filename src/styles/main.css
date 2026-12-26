@@ -150,6 +150,11 @@ button:hover { background: rgba(255, 211, 92, .12); }
 .luck-result { min-height: 33px; color: var(--mint); font: 500 11px/1.35 'DM Mono', monospace; }
 .modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .modal-actions button { margin-top: 15px; }.modal-actions .primary { background: var(--yellow); color: #26302b; }
+.keybind-list { display: grid; gap: 6px; margin-top: 12px; max-height: 44vh; overflow: auto; }
+.keybind-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font: 500 11px 'DM Mono', monospace; }
+.keybind-row button { width: auto; min-width: 112px; margin-top: 0; padding: 6px 9px; }
+.keybind-row button.capturing { background: var(--yellow); color: #26302b; }
+.keybind-msg { min-height: 18px; margin: 10px 0 0; color: var(--mint); font: 500 10px 'DM Mono', monospace; }
 
 /* --- level editor ------------------------------------------------------- */
 .hidden { display: none !important; }

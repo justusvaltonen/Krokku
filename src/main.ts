@@ -87,6 +87,9 @@ if (mode === 'editor') {
     game.startFromMenu()
   })
   document.getElementById('menu-party')?.addEventListener('click', () => game.cyclePartySize())
+  document.getElementById('menu-colours')?.addEventListener('click', () => game.toggleColourBlind())
+  document.getElementById('menu-motion')?.addEventListener('click', () => game.toggleReducedMotion())
+  document.getElementById('menu-keys')?.addEventListener('click', () => game.openKeybind())
   document.getElementById('menu-how')?.addEventListener('click', () => game.openHowToPlay())
   document.getElementById('menu-editor')?.addEventListener('click', openEditor)
 

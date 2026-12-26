@@ -29,21 +29,21 @@ export function setUi(): void {
           <button id="controls-toggle" class="controls-toggle" type="button" aria-expanded="false" aria-controls="controls-keys">SHOW KEYS</button>
         </div>
         <div id="controls-keys" class="controls-keys hidden">
-          <p><kbd>← →</kbd> aim <kbd>↑ ↓</kbd> handle height</p>
-          <p><kbd>SPACE</kbd> hold/release to strike</p>
-          <p><kbd>L</kbd> optional Luckshot · <kbd>Y/N</kbd> accept/decline</p>
+          <p><kbd data-key="aim-left">A</kbd> <kbd data-key="aim-right">D</kbd> or <kbd>← →</kbd> aim · <kbd data-key="handle-up">W</kbd> <kbd data-key="handle-down">S</kbd> or <kbd>↑ ↓</kbd> handle height</p>
+          <p><kbd data-key="strike">SPACE</kbd> hold/release to strike</p>
+          <p><kbd data-key="luckshot">L</kbd> optional Luckshot · <kbd>Y/N</kbd> accept/decline</p>
           <p><kbd>G</kbd> grass · <kbd>Z</kbd> wobble</p>
           <p><kbd>Q/E</kbd> rotate · <kbd>=/-</kbd> zoom · <kbd>,/.</kbd> strafe · <kbd>C</kbd> reset cam</p>
           <p><kbd>RMB</kbd> drag orbit · <kbd>Shift+RMB</kbd> pan · <kbd>wheel</kbd> zoom</p>
           <p><kbd>T</kbd> tamper grass — power ↑ spread ↑</p>
-          <p><kbd>SPACE</kbd> hold winds the mallet — release swings</p>
-          <p><kbd>V</kbd> elevation vectors on/off</p>
-          <p><kbd>H</kbd> cycle hitting style — pose + bounded physics</p>
+          <p><kbd data-key="strike">SPACE</kbd> hold winds the mallet — release swings</p>
+          <p><kbd data-key="vectors">V</kbd> elevation vectors on/off</p>
+          <p><kbd data-key="style">H</kbd> cycle hitting style — pose + bounded physics</p>
           <p><kbd>K</kbd> stage camera on/off during the Big Tree event</p>
           <p><kbd>1 2 3</kbd> pick a wrestling finisher at round end</p>
           <p><kbd>1</kbd> extra shot · <kbd>2</kbd> Newton cradle when balls touch</p>
-          <p><kbd>P</kbd> party size 1–5 players (starts a fresh round)</p>
-          <p><kbd>U</kbd> undo the last shot</p>
+          <p><kbd data-key="party">P</kbd> party size 1–6 players (starts a fresh round)</p>
+          <p><kbd data-key="undo">U</kbd> undo the last shot</p>
         </div>
         <button id="vectors-toggle">ELEVATION VECTORS: ON</button>
         <button id="style-cycle">HITTING STYLE: ONE-HAND — H TO CYCLE</button>
@@ -101,6 +101,9 @@ export function setUi(): void {
         <div class="menu-actions">
           <button id="menu-start" class="primary" type="button">START GAME</button>
           <button id="menu-party" type="button">PARTY SIZE: 1 PLAYER</button>
+          <button id="menu-colours" type="button" aria-pressed="false">PLAYER COLOURS: STANDARD</button>
+          <button id="menu-motion" type="button" aria-pressed="false">MOTION: FULL</button>
+          <button id="menu-keys" type="button">CHANGE KEYS</button>
           <button id="menu-how" type="button">HOW TO PLAY</button>
           <button id="menu-editor" type="button">LEVEL EDITOR</button>
         </div>
@@ -143,6 +146,16 @@ export function setUi(): void {
         <div id="account-view"></div>
         <div class="account-msg hidden" id="account-msg" role="status" aria-live="polite"></div>
         <div class="modal-actions"><button id="account-close">CLOSE</button></div>
+      </div>
+    </div>
+    <div id="keybind-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="keybind-title">
+      <div class="modal-card keybind-card">
+        <div class="eyebrow">ACCESSIBILITY · KEYS</div>
+        <h2 id="keybind-title">CHANGE KEYS</h2>
+        <p>Pick a control, then press the new key. Arrow keys stay as extra aim and handle keys. A key in use swaps with the other control.</p>
+        <div id="keybind-list" class="keybind-list"></div>
+        <p id="keybind-msg" class="keybind-msg" role="status" aria-live="polite"></p>
+        <div class="modal-actions"><button id="keybind-reset" type="button">RESET KEYS</button><button id="keybind-close" type="button" class="primary">CLOSE</button></div>
       </div>
     </div>
     <div id="luck-modal" class="modal hidden">

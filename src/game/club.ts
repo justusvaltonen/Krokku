@@ -11,24 +11,30 @@
  * is rendered, every other roster member waits with their club stowed. Hot-seat
  * turn rotation lives in `game.ts` + `touching.ts` (one ball per roster player).
  */
+import type { ColourMode } from './accessibility'
 
 export type RosterPlayer = {
   id: string
   name: string
   /** Identity colour as a Three.js-friendly hex number. */
   color: number
+  /** Colour-blind-safe identity colour (Okabe-Ito palette for colour vision deficiency). */
+  colourBlindColor: number
 }
 
 /** Canonical roster (accounts note plus MMA-Mike). Placeholder identities until
  *  bespoke characters land — the club/nameplate colours are the main thing
- *  consumed; MMA-Mike also has a bespoke mesh in render.ts. */
+ *  consumed; MMA-Mike also has a bespoke mesh in render.ts. The
+ *  colour-blind-safe colours follow the Okabe-Ito set (blue, purple, yellow,
+ *  bluish green, orange, vermillion), chosen to stay distinct for the common
+ *  forms of colour vision deficiency. */
 export const ROSTER: RosterPlayer[] = [
-  { id: 'generic', name: 'Generic Croquet Player', color: 0x4fa3d1 },
-  { id: 'rest-api', name: 'REST-API', color: 0xa184e0 },
-  { id: 'crazyjew666', name: 'CrazyJew666', color: 0xe4638c },
-  { id: 'ukko', name: 'Ukko', color: 0x63b86c },
-  { id: 'garden-hippy', name: 'Garden Hippy', color: 0xe0a54f },
-  { id: 'mma-mike', name: 'MMA-Mike', color: 0xd8342c },
+  { id: 'generic', name: 'Generic Croquet Player', color: 0x4fa3d1, colourBlindColor: 0x56b4e9 },
+  { id: 'rest-api', name: 'REST-API', color: 0xa184e0, colourBlindColor: 0xcc79a7 },
+  { id: 'crazyjew666', name: 'CrazyJew666', color: 0xe4638c, colourBlindColor: 0xf0e442 },
+  { id: 'ukko', name: 'Ukko', color: 0x63b86c, colourBlindColor: 0x009e73 },
+  { id: 'garden-hippy', name: 'Garden Hippy', color: 0xe0a54f, colourBlindColor: 0xe69f00 },
+  { id: 'mma-mike', name: 'MMA-Mike', color: 0xd8342c, colourBlindColor: 0xd55e00 },
 ]
 
 /** Default starting player (player 0 of the hot-seat turn rotation). */
@@ -50,18 +56,25 @@ export type ClubIdentity = {
   headMarkerColor: number
 }
 
-/** Identity for a roster player id (unknown ids fall back to the active player). */
-export function clubIdentity(playerId: string = ACTIVE_PLAYER_ID): ClubIdentity {
+/** Player colour for a palette mode (unknown ids fall back to the active player). */
+export function playerColor(playerId: string, mode: ColourMode = 'standard'): number {
   const player = ROSTER.find(p => p.id === playerId) ?? ROSTER[0]
+  return mode === 'colour-blind' ? player.colourBlindColor : player.color
+}
+
+/** Identity for a roster player id (unknown ids fall back to the active player). */
+export function clubIdentity(playerId: string = ACTIVE_PLAYER_ID, mode: ColourMode = 'standard'): ClubIdentity {
+  const player = ROSTER.find(p => p.id === playerId) ?? ROSTER[0]
+  const color = playerColor(player.id, mode)
   return {
     playerId: player.id,
     playerName: player.name,
     initial: player.name.charAt(0).toUpperCase(),
-    color: player.color,
-    cssColor: cssColor(player.color),
-    gripColor: player.color,
-    shaftAccentColor: shade(player.color, 0.62),
-    headMarkerColor: player.color,
+    color,
+    cssColor: cssColor(color),
+    gripColor: color,
+    shaftAccentColor: shade(color, 0.62),
+    headMarkerColor: color,
   }
 }
 

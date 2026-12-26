@@ -25,6 +25,7 @@ const SMOKES = [
   'verify-auth.mjs', // P1.5 accounts — own stack (ports 5601 + 8891)
   'verify-prod.mjs', // production bundle: real shot, turn counter, editor round-trip
   'verify-menu.mjs', // title screen: start, party size, how to play, editor entry
+  'verify-accessibility.mjs', // F10: colour-blind palette in party views + reduced motion
   'verify-touch-controls.mjs', // F3 phone controls: aim, height, release and cancellation
   'verify-hud.mjs', // desktop HUD layout: scoreboard rows + controls card on screen; narrow layout no overflow
   'verify-club.mjs', // B5 full-club presentation
@@ -36,6 +37,7 @@ const SMOKES = [
   'verify-wrestling.mjs', // B8 wrestling simulation
   'verify-touching.mjs', // multiplayer turns + Balls Touching / Newton cradle
   'verify-visual.mjs', // F8 key-view screenshots vs tests/visual references
+  'verify-performance.mjs', // F9 frame-time budget under the low-end profile
 ]
 
 const RAW_PORT = process.env.WEMBLY_PORT

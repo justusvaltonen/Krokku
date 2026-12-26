@@ -51,8 +51,21 @@ import { FINISH_NORM, START_NORM, gatesInOrder, groundY, toWorld } from './world
 import type { WemblyCourse } from './world'
 import { OBJECT_SPECS } from './objectTypes'
 import { resolveObstacle } from './collide'
-import { ROSTER, clubIdentity, cssColor } from './club'
+import { ACTIVE_PLAYER_ID, ROSTER, clubIdentity, cssColor, playerColor } from './club'
 import type { ClubIdentity } from './club'
+import {
+  colourBlindOn,
+  colourMode,
+  colourModeLabel,
+  motionLabel,
+  reducedMotionOn,
+  setColourBlind,
+  setReducedMotion,
+} from './accessibility'
+import type { ColourMode } from './accessibility'
+import { KEY_ACTIONS, actionFor, actionLabel, bindKey, boundKey, keyLabel, keyMap, resetKeys } from './keymap'
+import type { KeyAction, KeyMap } from './keymap'
+import { FrameWindow, checkFrameBudget, LOW_END_PROFILE, PERF_BUDGET } from './perfBudget'
 import { characterLuckChance, earnedCurrency, isInGrassArea } from './characterRules'
 import { MMA_MIKE_ID, MMA_MIKE_PROFILE, airKaratePose, entranceTrack } from './mmaMike'
 import {
@@ -333,6 +346,13 @@ export class WemblyGame {
   private readonly styleBtn = $('style-cycle')
   private readonly partyBtn = $('party-cycle')
   private readonly menuPartyBtn = $('menu-party')
+  private readonly menuColoursBtn = $('menu-colours')
+  private readonly menuMotionBtn = $('menu-motion')
+  private readonly keybindModal = $('keybind-modal')
+  private readonly keybindListEl = $('keybind-list')
+  private readonly keybindMsgEl = $('keybind-msg')
+  private readonly keybindReset = $('keybind-reset')
+  private readonly keybindClose = $('keybind-close')
   private readonly scoreboardEl = $('scoreboard')
   private readonly scoreRowsEl = $('score-rows')
   private readonly controlsToggle = $('controls-toggle')
@@ -364,6 +384,11 @@ export class WemblyGame {
   private undoSnapshot: UndoState | null = null
   private scoreSig = ''
   private controlsOpen = false
+  /** Action waiting for its new key while the key panel captures a press. */
+  private captureAction: KeyAction | null = null
+  /** F9: recent frame intervals (ms) and the time of the last counted frame. */
+  private readonly frameWindow = new FrameWindow()
+  private lastFrameAt = 0
 
   private angle = 0.35
   private handleHeight = 0.2
@@ -526,6 +551,8 @@ export class WemblyGame {
     this.loop.start()
     this.initResume()
     this.syncSoundButton()
+    this.syncAccessibilityButtons()
+    this.syncKeyLabels()
     // Debug handle for browser smoke tests (read-only snapshots via debugState).
     ;(window as unknown as { __wembly?: WemblyGame }).__wembly = this
   }
@@ -589,7 +616,7 @@ export class WemblyGame {
 
     // Hot-seat party: every roster player gets an actor on the bench and a
     // ball on the course; the active player's actor steps out as the striker.
-    this.identity = clubIdentity()
+    this.identity = clubIdentity(ACTIVE_PLAYER_ID, colourMode())
     this.createRosterActors()
     this.setupPartyBalls()
     this.resetBall()
@@ -601,7 +628,7 @@ export class WemblyGame {
     for (const [slot, player] of ROSTER.entries()) {
       const px = bench.x - (slot % 2) * 1.4
       const pz = bench.z + Math.floor(slot / 2) * 1.7
-      const actor = createCharacter(this.scene, px, pz, this.course, clubIdentity(player.id))
+      const actor = createCharacter(this.scene, px, pz, this.course, clubIdentity(player.id, colourMode()))
       actor.userData.setClubVisible(false)
       actor.userData.bench = { x: px, z: pz }
       // Face the course so the group reads as players waiting their turn.
@@ -648,7 +675,7 @@ export class WemblyGame {
     const radius = CONFIG.player.ballRadius
     for (const [index, player] of ROSTER.entries()) {
       const spot = this.startSpot(index)
-      const mesh = createBall(this.scene, spot.x, spot.z, radius, this.course, player.color)
+      const mesh = createBall(this.scene, spot.x, spot.z, radius, this.course, playerColor(player.id, colourMode()))
       const playing = index < this.partySize
       mesh.visible = playing
       this.balls.push({
@@ -699,7 +726,7 @@ export class WemblyGame {
     }
     this.character = actor
     this.mallet = (actor.userData.mallet as THREE.Group) ?? null
-    this.identity = clubIdentity(ball.playerId)
+    this.identity = clubIdentity(ball.playerId, colourMode())
     actor.userData.setClubVisible(true)
     this.applyStylePose()
     this.wireNameplate()
@@ -726,7 +753,7 @@ export class WemblyGame {
       this.hideHandoff()
       return
     }
-    const identity = clubIdentity(playerId)
+    const identity = clubIdentity(playerId, colourMode())
     this.handoff = playerId
     this.handoffNameEl.textContent = identity.playerName
     this.handoffEl.style.setProperty('--player', identity.cssColor)
@@ -781,7 +808,7 @@ export class WemblyGame {
       outcome: string
       blocksPlay: boolean
     } | null
-    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean; finisher: number; move: string | null; awaitingPick: boolean; crowdAwake: boolean; ending: boolean; fade: number } | null
+    spectacle: { version: string; time: number; beat: string; visible: boolean; cameraOn: boolean; cameraActive: boolean; finisher: number; move: string | null; awaitingPick: boolean; crowdAwake: boolean; ending: boolean; fade: number } | null
     hittingStyle: { id: string; label: string; speedMul: number; extraSpreadRad: number; mirrored: boolean }
     ball: { x: number; z: number }
     aimAngle: number
@@ -793,8 +820,13 @@ export class WemblyGame {
     party: {
       size: number
       activePlayerId: string
-      players: { playerId: string; name: string; x: number; z: number; cleared: number; finished: boolean; sitOut: number }[]
+      players: { playerId: string; name: string; x: number; z: number; cleared: number; finished: boolean; sitOut: number; color: number; cssColor: string }[]
     }
+    accessibility: { colourMode: ColourMode; colourBlind: boolean; reducedMotion: boolean }
+    keymap: KeyMap
+    charging: boolean
+    chargeSource: string | null
+    camera: { x: number; y: number; z: number }
     touching: {
       rule: string
       awaiting: boolean
@@ -837,16 +869,30 @@ export class WemblyGame {
       party: {
         size: this.partySize,
         activePlayerId: this.identity.playerId,
-        players: this.balls.filter(ball => ball.playing).map(ball => ({
-          playerId: ball.playerId,
-          name: this.playerName(ball.playerId),
-          x: ball.mesh.position.x,
-          z: ball.mesh.position.z,
-          cleared: ball.cleared,
-          finished: ball.finished,
-          sitOut: ball.sitOut,
-        })),
+        players: this.balls.filter(ball => ball.playing).map(ball => {
+          const color = (ball.mesh.material as THREE.MeshStandardMaterial).color.getHex()
+          return {
+            playerId: ball.playerId,
+            name: this.playerName(ball.playerId),
+            x: ball.mesh.position.x,
+            z: ball.mesh.position.z,
+            cleared: ball.cleared,
+            finished: ball.finished,
+            sitOut: ball.sitOut,
+            color,
+            cssColor: cssColor(color),
+          }
+        }),
       },
+      accessibility: {
+        colourMode: colourMode(),
+        colourBlind: colourBlindOn(),
+        reducedMotion: reducedMotionOn(),
+      },
+      keymap: keyMap(),
+      charging: this.charging,
+      chargeSource: this.chargeSource,
+      camera: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
       touching: {
         rule: TOUCHING.ruleName,
         awaiting: this.touchingChoice !== null,
@@ -857,7 +903,7 @@ export class WemblyGame {
       },
       handoff: this.handoff
         ? (() => {
-            const id = clubIdentity(this.handoff)
+            const id = clubIdentity(this.handoff, colourMode())
             return { playerId: this.handoff, name: id.playerName, cssColor: id.cssColor }
           })()
         : null,
@@ -913,6 +959,7 @@ export class WemblyGame {
             beat: beatAt(this.wrestlingStage.version, this.wrestlingTime),
             visible: this.wrestlingStage.group.visible,
             cameraOn: this.wrestlingCamOn,
+            cameraActive: this.wrestlingStage.group.visible && this.wrestlingCamOn && !reducedMotionOn(),
             finisher: this.wrestlingPick + 1,
             move: STAGE_MOVES[this.wrestlingPick]?.id ?? null,
             awaitingPick: this.wrestlingAwaitingPick,
@@ -1267,6 +1314,18 @@ export class WemblyGame {
     undo: (): boolean => this.undo(),
   }
 
+  /** Test hooks (F9): frame-time sample window, low-end profile and budget verdict. */
+  readonly debugPerf = {
+    reset: (): void => {
+      this.frameWindow.reset()
+      this.lastFrameAt = 0
+    },
+    snapshot: () => {
+      const summary = this.frameWindow.summary()
+      return { profile: LOW_END_PROFILE, budget: PERF_BUDGET, summary, verdict: checkFrameBudget(summary) }
+    },
+  }
+
   readonly debugTouching = {
     /** Place the active ball touching a partner ball with equal gate progress. */
     arm: (partnerId: string, gates = 0): boolean => {
@@ -1542,6 +1601,7 @@ export class WemblyGame {
 
   private showWrestlingStage(): void {
     if (!this.wrestlingStage) return
+    if (reducedMotionOn()) this.wrestlingTime = 0
     this.wrestlingStage.group.visible = true
     this.wrestlingStage.setCrowd(this.wrestling ? crowdAwake(this.wrestling) : false)
     this.wrestlingStopAt = STAGE_INTRO_END
@@ -1566,6 +1626,12 @@ export class WemblyGame {
     const stage = this.wrestlingStage
     const w = this.wrestling
     if (!stage || !w) {
+      this.updateWrestlingMove()
+      return
+    }
+    if (reducedMotionOn()) {
+      // Reduced motion: hold the stage on its first frame; hide it when the event ends.
+      if (stage.group.visible && w.ended) this.hideWrestlingStage()
       this.updateWrestlingMove()
       return
     }
@@ -1697,6 +1763,23 @@ export class WemblyGame {
 
   private addInput(): void {
     window.addEventListener('keydown', event => {
+      // The key panel captures one key press to rebind the chosen action.
+      if (this.captureAction) {
+        event.preventDefault()
+        if (event.code === 'Escape') {
+          this.captureAction = null
+          this.keybindMsgEl.textContent = 'Key change cancelled.'
+        } else {
+          const action = this.captureAction
+          const result = bindKey(action, event.code)
+          this.captureAction = null
+          this.keybindMsgEl.textContent = result.ok
+            ? `${actionLabel(action)} is now ${keyLabel(boundKey(action))}.`
+            : 'That key is reserved. Pick another key.'
+        }
+        this.renderKeybind()
+        return
+      }
       // The tutorial overlay owns the keyboard while it is open: Space/Enter
       // advance it and MUST NOT charge a shot, Esc closes it, then we stop.
       if (this.tutorialOpen) {
@@ -1710,10 +1793,11 @@ export class WemblyGame {
         return
       }
       if (this.menuOpen) return
-      if (event.code === 'ArrowLeft' || event.code === 'KeyA') this.adjustAim(-1, event.shiftKey)
-      if (event.code === 'ArrowRight' || event.code === 'KeyD') this.adjustAim(1, event.shiftKey)
-      if (event.code === 'ArrowUp' || event.code === 'KeyW') this.adjustHandle(1, event.shiftKey)
-      if (event.code === 'ArrowDown' || event.code === 'KeyS') this.adjustHandle(-1, event.shiftKey)
+      const act = actionFor(event.code)
+      if (act === 'aim-left' || event.code === 'ArrowLeft') this.adjustAim(-1, event.shiftKey)
+      if (act === 'aim-right' || event.code === 'ArrowRight') this.adjustAim(1, event.shiftKey)
+      if (act === 'handle-up' || event.code === 'ArrowUp') this.adjustHandle(1, event.shiftKey)
+      if (act === 'handle-down' || event.code === 'ArrowDown') this.adjustHandle(-1, event.shiftKey)
       if (event.code === 'KeyC') this.rig.reset(this.defaultCamDistance)
       if (event.code === 'KeyQ') this.rig.rotate(-1)
       if (event.code === 'KeyE') this.rig.rotate(1)
@@ -1724,11 +1808,11 @@ export class WemblyGame {
       if (event.code === 'Comma') this.rig.strafe(-1, 0)
       if (event.code === 'Period') this.rig.strafe(1, 0)
       if (event.code === 'KeyT' && !event.repeat) this.addTamper()
-      if (event.code === 'KeyH' && !event.repeat) this.cycleHittingStyle()
-      if (event.code === 'KeyU' && !event.repeat) {
+      if (act === 'style' && !event.repeat) this.cycleHittingStyle()
+      if (act === 'undo' && !event.repeat) {
         if (!this.undo()) this.event('Nothing to undo right now.')
       }
-      if (event.code === 'KeyP' && !event.repeat) this.cyclePartySize()
+      if (act === 'party' && !event.repeat) this.cyclePartySize()
       if (event.code === 'KeyK' && !event.repeat) this.toggleWrestlingCamera()
       const pickKey = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)
       if (pickKey && !event.repeat) {
@@ -1736,23 +1820,29 @@ export class WemblyGame {
         if (this.wrestlingAwaitingPick) this.pickWrestlingFinisher(index)
         else if (this.touchingChoice) this.chooseTouching(index)
       }
-      if (event.code === 'KeyV' && !event.repeat) this.toggleVectors()
+      if (act === 'vectors' && !event.repeat) this.toggleVectors()
       if (event.code === 'KeyZ') this.cycleWobble()
       if (event.code === 'KeyG') this.cycleGrass()
-      if (event.code === 'KeyL' && !this.shotInMotion && !this.striking && !this.handoff) this.openLuckshot()
+      if (act === 'luckshot' && !this.shotInMotion && !this.striking && !this.handoff) this.openLuckshot()
       if (event.code === 'KeyR') this.restart()
-      if ((event.code === 'Enter' || event.code === 'NumpadEnter') && this.handoff && !event.repeat) this.dismissHandoff()
-      if (event.code === 'Space') {
+      if (act === 'strike') {
+        // The strike key only closes the pass-the-device prompt; it must not charge a shot.
         event.preventDefault()
         if (this.handoff) {
           if (!event.repeat) this.dismissHandoff()
           return
         }
-        if (!event.repeat) this.beginCharge('keyboard', 'release SPACE to strike.')
+        if (!event.repeat) this.beginCharge('keyboard', `release ${keyLabel(boundKey('strike'))} to strike.`)
+        return
+      }
+      if (this.handoff && !event.repeat && (event.code === 'Enter' || event.code === 'NumpadEnter')) {
+        event.preventDefault()
+        this.dismissHandoff()
+        return
       }
     })
     window.addEventListener('keyup', event => {
-      if (event.code === 'Space' && this.chargeSource === 'keyboard') this.releaseShot()
+      if (actionFor(event.code) === 'strike' && this.chargeSource === 'keyboard') this.releaseShot()
       if (event.code === 'KeyN' && !this.luckModal.classList.contains('hidden')) this.closeLuckshot(false)
       if (event.code === 'KeyY' && !this.luckModal.classList.contains('hidden')) this.closeLuckshot(true)
     })
@@ -1866,6 +1956,20 @@ export class WemblyGame {
     this.continueBtn?.addEventListener('click', () => {
       if (!this.resumeSoloRun()) this.event('No saved solo run to continue.')
     })
+    this.keybindListEl.addEventListener('click', event => {
+      const btn = (event.target as HTMLElement).closest<HTMLElement>('.keybind-btn')
+      if (!btn?.dataset.action) return
+      this.captureAction = btn.dataset.action as KeyAction
+      this.keybindMsgEl.textContent = 'Press the new key now, or Esc to cancel.'
+      this.renderKeybind()
+    })
+    this.keybindReset.addEventListener('click', () => {
+      resetKeys()
+      this.captureAction = null
+      this.keybindMsgEl.textContent = 'Keys reset to the defaults.'
+      this.renderKeybind()
+    })
+    this.keybindClose.addEventListener('click', () => this.closeKeybind())
   }
 
   // --- title screen, first-run tutorial, sound ------------------------------
@@ -1944,6 +2048,96 @@ export class WemblyGame {
     this.soundBtn.setAttribute('aria-pressed', String(on))
   }
 
+  /** Title screen accessibility switches (F10): palette + reduced motion. */
+  toggleColourBlind(): void {
+    const on = setColourBlind(!colourBlindOn())
+    this.applyAccessibility()
+    this.event(on ? 'Colour-blind-safe player colours ON.' : 'Player colours back to standard.')
+  }
+
+  toggleReducedMotion(): void {
+    const on = setReducedMotion(!reducedMotionOn())
+    this.syncAccessibilityButtons()
+    this.event(on ? 'Reduced motion ON — steady camera and a still wrestling stage.' : 'Reduced motion OFF.')
+  }
+
+  private syncAccessibilityButtons(): void {
+    const colour = colourBlindOn()
+    this.menuColoursBtn.textContent = colourModeLabel(colour)
+    this.menuColoursBtn.setAttribute('aria-pressed', String(colour))
+    const motion = reducedMotionOn()
+    this.menuMotionBtn.textContent = motionLabel(motion)
+    this.menuMotionBtn.setAttribute('aria-pressed', String(motion))
+  }
+
+  /** Title screen CHANGE KEYS: open the key remapping panel. */
+  openKeybind(): void {
+    this.captureAction = null
+    this.keybindMsgEl.textContent = 'Pick a control, then press its new key.'
+    this.renderKeybind()
+    this.keybindModal.classList.remove('hidden')
+  }
+
+  closeKeybind(): void {
+    this.captureAction = null
+    this.keybindModal.classList.add('hidden')
+  }
+
+  /** Redraw the key rows and refresh every key hint on screen. */
+  private renderKeybind(): void {
+    this.keybindListEl.innerHTML = KEY_ACTIONS.map(action => {
+      const capturing = this.captureAction === action.id
+      const key = capturing ? 'PRESS A KEY…' : keyLabel(boundKey(action.id))
+      return `<div class="keybind-row"><span>${action.label}</span><button type="button" class="keybind-btn${capturing ? ' capturing' : ''}" data-action="${action.id}" aria-label="Change key for ${action.label}">${key}</button></div>`
+    }).join('')
+    this.syncKeyLabels()
+  }
+
+  /** Keep key hints in the controls card, buttons and counters in step with the keymap. */
+  private syncKeyLabels(): void {
+    const map = keyMap()
+    for (const el of document.querySelectorAll<HTMLElement>('[data-key]')) {
+      el.textContent = keyLabel(map[el.dataset.key as KeyAction])
+    }
+    if (this.undoBtn) {
+      const undo = keyLabel(boundKey('undo'))
+      this.undoBtn.textContent = `UNDO — ${undo}`
+      this.undoBtn.title = `Undo the last shot (${undo})`
+    }
+    this.styleBtn.textContent = `HITTING STYLE: ${this.style.label.toUpperCase()} — ${keyLabel(boundKey('style'))} TO CYCLE`
+    this.partyBtn.textContent = `PARTY: ${this.partySize} PLAYER${this.partySize === 1 ? '' : 'S'} — ${keyLabel(boundKey('party'))} TO CHANGE`
+  }
+
+  /** Repaint every party view (balls, clubs, scoreboard, nameplate, handoff). */
+  private applyAccessibility(): void {
+    const mode = colourMode()
+    const other: ColourMode = mode === 'standard' ? 'colour-blind' : 'standard'
+    for (const ball of this.balls) {
+      const material = ball.mesh.material as THREE.MeshStandardMaterial
+      material.color.setHex(playerColor(ball.playerId, mode))
+    }
+    for (const [id, actor] of this.actors) {
+      const from = clubIdentity(id, other)
+      const to = clubIdentity(id, mode)
+      actor.traverse(object => {
+        const mesh = object as THREE.Mesh
+        const raw = mesh.material as THREE.Material | THREE.Material[] | undefined
+        if (!raw) return
+        for (const material of Array.isArray(raw) ? raw : [raw]) {
+          const color = (material as THREE.MeshStandardMaterial).color
+          if (!color) continue
+          const hex = color.getHex()
+          if (hex === from.color) color.setHex(to.color)
+          else if (hex === from.shaftAccentColor) color.setHex(to.shaftAccentColor)
+        }
+      })
+    }
+    this.scoreSig = ''
+    this.applyActivePlayer(this.activeIndex)
+    if (this.handoff) this.handoffEl.style.setProperty('--player', clubIdentity(this.handoff, mode).cssColor)
+    this.syncAccessibilityButtons()
+  }
+
   /** Show or hide the key list; the action buttons stay visible either way. */
   private toggleControls(): void {
     this.controlsOpen = !this.controlsOpen
@@ -1973,7 +2167,7 @@ export class WemblyGame {
     this.styleNameEl.textContent = this.style.label
     this.styleHintEl.textContent = this.style.hint
     this.stylePoseEl.innerHTML = this.style.poseSvg
-    this.styleBtn.textContent = `HITTING STYLE: ${this.style.label.toUpperCase()} — H TO CYCLE`
+    this.styleBtn.textContent = `HITTING STYLE: ${this.style.label.toUpperCase()} — ${keyLabel(boundKey('style'))} TO CYCLE`
   }
 
   /** Party size 1..roster size: the first N roster players play; changing it resets the course. */
@@ -2545,7 +2739,7 @@ export class WemblyGame {
   private updateCamera(delta: number): void {
     const w = this.wrestling
     const stage = this.wrestlingStage
-    if (stage && w && stage.group.visible && this.wrestlingCamOn) {
+    if (stage && w && stage.group.visible && this.wrestlingCamOn && !reducedMotionOn()) {
       const shot = cameraFor(WRESTLING_SPECTACLE_ID, this.wrestlingTime)
       const base = stage.group.position
       // The stage is turned half around, so local (x, z) maps to world (-x, -z).
@@ -2616,7 +2810,8 @@ export class WemblyGame {
         const tags =
           (turn ? '<em class="turn">TURN</em>' : '') +
           (medicating ? '<em class="medic" title="Urgent medicating: misses the next turn">MEDICATING</em>' : '')
-        return `<li class="score-row${turn ? ' active' : ''}" data-player-id="${ball.playerId}" data-turn="${turn}" data-medicating="${medicating}" style="--player:${cssColor(player?.color ?? 0x4fa3d1)}"><span class="score-dot"></span><span class="score-name">${player?.name ?? ball.playerId}</span><span class="score-gates" title="Gates passed">${Math.min(ball.cleared, this.gates.length)} / ${this.gates.length}</span>${tags}</li>`
+        const colour = cssColor(playerColor(ball.playerId, colourMode()))
+        return `<li class="score-row${turn ? ' active' : ''}" data-player-id="${ball.playerId}" data-turn="${turn}" data-medicating="${medicating}" style="--player:${colour}"><span class="score-dot"></span><span class="score-name">${player?.name ?? ball.playerId}</span><span class="score-gates" title="Gates passed">${Math.min(ball.cleared, this.gates.length)} / ${this.gates.length}</span>${tags}</li>`
       })
       .join('')
   }
@@ -2631,7 +2826,7 @@ export class WemblyGame {
       this.renderScoreboard()
     }
     this.turnsEl.textContent = String(this.turns)
-    this.partyBtn.textContent = `PARTY: ${this.partySize} PLAYER${this.partySize === 1 ? '' : 'S'} — P TO CHANGE`
+    this.partyBtn.textContent = `PARTY: ${this.partySize} PLAYER${this.partySize === 1 ? '' : 'S'} — ${keyLabel(boundKey('party'))} TO CHANGE`
     this.gateEl.textContent = this.currentGate < this.gates.length ? `${this.currentGate + 1} / ${this.gates.length}` : 'FINISH'
     this.grassEl.textContent = this.grass
     this.wobbleEl.textContent = `${this.wobbleMode} · ${Math.round(this.wobble * 100)}%`
@@ -2672,6 +2867,9 @@ export class WemblyGame {
   }
 
   private renderFrame(delta: number): void {
+    const now = performance.now()
+    if (this.lastFrameAt > 0) this.frameWindow.push(now - this.lastFrameAt)
+    this.lastFrameAt = now
     this.updateMmaMike(delta)
     this.updateAim()
     this.updateVectors()
