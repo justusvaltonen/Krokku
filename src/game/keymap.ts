@@ -45,11 +45,11 @@ export const KEY_ACTIONS: readonly KeyActionInfo[] = [
 ]
 
 /**
- * Letter keys that stay fixed: restart, grass, wobble, tamper, camera and
- * the other game shortcuts. Other keys (arrows, Enter, Esc, digits) cannot be
- * bound anyway because `isBindableCode` only accepts letters, Space and F-keys.
+ * Letter keys that stay fixed: replay, restart, grass, wobble, tamper, camera
+ * and the other game shortcuts. Other keys (arrows, Enter, Esc, digits) cannot
+ * be bound anyway because `isBindableCode` only accepts letters, Space and F-keys.
  */
-const RESERVED_CODES = new Set(['KeyC', 'KeyE', 'KeyG', 'KeyK', 'KeyN', 'KeyQ', 'KeyR', 'KeyT', 'KeyY', 'KeyZ'])
+const RESERVED_CODES = new Set(['KeyB', 'KeyC', 'KeyE', 'KeyG', 'KeyK', 'KeyN', 'KeyQ', 'KeyR', 'KeyT', 'KeyY', 'KeyZ'])
 
 export type BindResult =
   | { ok: true; map: KeyMap; swappedWith: KeyAction | null }

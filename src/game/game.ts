@@ -63,8 +63,26 @@ import {
   setReducedMotion,
 } from './accessibility'
 import type { ColourMode } from './accessibility'
+import {
+  addHighlight,
+  cloneReplay,
+  decodeReplayCode,
+  encodeReplayCode,
+  makeReplay,
+  readHighlights,
+  removeHighlight,
+  replayAvailable,
+  replayMatchesLive,
+  writeHighlights,
+} from './replay'
+import type { Highlight, ShotReplay } from './replay'
+import { captureUndoState, restoreUndoState, takeUndo, undoAvailable } from './undo'
+import type { UndoFlags, UndoState } from './undo'
 import { KEY_ACTIONS, actionFor, actionLabel, bindKey, boundKey, keyLabel, keyMap, resetKeys } from './keymap'
 import type { KeyAction, KeyMap } from './keymap'
+
+export { captureUndoState, restoreUndoState, takeUndo, undoAvailable } from './undo'
+export type { UndoBallState, UndoFlags, UndoObstacleState, UndoState } from './undo'
 import { FrameWindow, checkFrameBudget, LOW_END_PROFILE, PERF_BUDGET } from './perfBudget'
 import { characterLuckChance, earnedCurrency, isInGrassArea } from './characterRules'
 import { MMA_MIKE_ID, MMA_MIKE_PROFILE, airKaratePose, entranceTrack } from './mmaMike'
@@ -175,103 +193,7 @@ type RuntimeBall = {
   moving: boolean
 }
 
-/** Deep-copied state a shot can change (F2 undo shot). Pure data: no Three/DOM. */
-export type UndoBallState = {
-  playerId: string
-  x: number
-  y: number
-  z: number
-  vx: number
-  vy: number
-  vz: number
-  cleared: number
-  finished: boolean
-  sitOut: number
-  moving: boolean
-}
-
-export type UndoObstacleState = {
-  id: string
-  x: number
-  y: number
-  z: number
-  moved: boolean
-}
-
-export type UndoState = {
-  balls: UndoBallState[]
-  activeIndex: number
-  turns: number
-  won: boolean
-  winnerId: string | null
-  wobble: number
-  tamper: number
-  round: number
-  piuha: number
-  obstacles: UndoObstacleState[]
-  event: string
-}
-
-/** Conditions that block a take-back (shot moving, modal open, won, blocked). */
-export type UndoFlags = {
-  shotInMotion: boolean
-  striking: boolean
-  charging: boolean
-  won: boolean
-  handoffOpen: boolean
-  touchingAwaiting: boolean
-  wrestlingActive: boolean
-  playBlocked: boolean
-}
-
-/** Copy the live state so later changes to it cannot edit the snapshot. */
-export function captureUndoState(state: UndoState): UndoState {
-  return {
-    balls: state.balls.map(ball => ({ ...ball })),
-    activeIndex: state.activeIndex,
-    turns: state.turns,
-    won: state.won,
-    winnerId: state.winnerId,
-    wobble: state.wobble,
-    tamper: state.tamper,
-    round: state.round,
-    piuha: state.piuha,
-    obstacles: state.obstacles.map(obstacle => ({ ...obstacle })),
-    event: state.event,
-  }
-}
-
-/** Independent copy of a snapshot, ready to apply back to the game. */
-export function restoreUndoState(snapshot: UndoState): UndoState {
-  return captureUndoState(snapshot)
-}
-
-/** True when a snapshot exists and nothing blocks a take-back. */
-export function undoAvailable(snapshot: UndoState | null, flags: UndoFlags): boolean {
-  if (!snapshot) return false
-  return !(
-    flags.shotInMotion ||
-    flags.striking ||
-    flags.charging ||
-    flags.won ||
-    flags.handoffOpen ||
-    flags.touchingAwaiting ||
-    flags.wrestlingActive ||
-    flags.playBlocked
-  )
-}
-
-/**
- * One-level take-back: returns the snapshot to restore and clears it (one use
- * only). A second call, or any blocked call, restores nothing.
- */
-export function takeUndo(
-  snapshot: UndoState | null,
-  flags: UndoFlags,
-): { snapshot: UndoState | null; restored: UndoState | null } {
-  if (!undoAvailable(snapshot, flags) || !snapshot) return { snapshot, restored: null }
-  return { snapshot: null, restored: restoreUndoState(snapshot) }
-}
+const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export class WemblyGame {
   private readonly scene = new THREE.Scene()
@@ -353,6 +275,12 @@ export class WemblyGame {
   private readonly keybindMsgEl = $('keybind-msg')
   private readonly keybindReset = $('keybind-reset')
   private readonly keybindClose = $('keybind-close')
+  private readonly highlightsModal = $('highlights-modal')
+  private readonly highlightListEl = $('highlight-list')
+  private readonly highlightMsgEl = $('highlight-msg')
+  private readonly replayCodeEl = $('replay-code') as HTMLTextAreaElement
+  private readonly highlightLoadBtn = $('highlight-load')
+  private readonly highlightsClose = $('highlights-close')
   private readonly scoreboardEl = $('scoreboard')
   private readonly scoreRowsEl = $('score-rows')
   private readonly controlsToggle = $('controls-toggle')
@@ -361,6 +289,9 @@ export class WemblyGame {
   private readonly handoffNameEl = $('handoff-name')
   private readonly handoffStart = $('handoff-start')
   private readonly undoBtn = $('undo-shot') as HTMLButtonElement | null
+  private readonly replayBtn = $('replay-shot') as HTMLButtonElement | null
+  private readonly saveHighlightBtn = $('save-highlight') as HTMLButtonElement | null
+  private readonly openHighlightsBtn = $('open-highlights') as HTMLButtonElement | null
   private readonly tutorialEl = $('tutorial')
   private readonly tutorialCountEl = $('tutorial-count')
   private readonly tutorialTitleEl = $('tutorial-title')
@@ -382,6 +313,10 @@ export class WemblyGame {
   private handoff: string | null = null
   /** Snapshot of the state right before the last shot was struck (F2 undo). */
   private undoSnapshot: UndoState | null = null
+  /** Record of the last struck shot, for instant replay (F11). */
+  private lastReplay: ShotReplay | null = null
+  /** Saved shot highlights for the library (F11). */
+  private highlights: Highlight[] = readHighlights()
   private scoreSig = ''
   private controlsOpen = false
   /** Action waiting for its new key while the key panel captures a press. */
@@ -1024,6 +959,7 @@ export class WemblyGame {
       if (index < 0 || index >= this.partySize || this.balls[index].finished) return false
       this.hideHandoff()
       this.undoSnapshot = null
+      this.lastReplay = null
       this.applyActivePlayer(index)
       return true
     },
@@ -1031,6 +967,7 @@ export class WemblyGame {
     kick: (playerId: string, vx: number, vz: number): boolean => {
       if (this.shotInMotion || this.striking || this.won || this.touchingChoice) return false
       this.undoSnapshot = null
+      this.lastReplay = null
       const ball = this.balls.find(b => b.playerId === playerId && b.playing)
       if (!ball) return false
       ball.velocity.set(vx, 0, vz)
@@ -1044,6 +981,7 @@ export class WemblyGame {
     finish: (): boolean => {
       if (this.shotInMotion || this.striking || this.won || this.touchingChoice) return false
       this.undoSnapshot = null
+      this.lastReplay = null
       this.finishBall(this.activeBall)
       return true
     },
@@ -1103,12 +1041,8 @@ export class WemblyGame {
     return undoAvailable(this.undoSnapshot, this.undoFlags())
   }
 
-  /** Take back the last shot: put the ball, turn, gates, chairs and stats back. */
-  private undo(): boolean {
-    const result = takeUndo(this.undoSnapshot, this.undoFlags())
-    if (!result.restored) return false
-    const snapshot = result.restored
-    this.undoSnapshot = result.snapshot
+  /** Put a snapshot back: balls, chairs, turn, gates, wobble and stats. */
+  private applySnapshot(snapshot: UndoState, showHandoff: boolean): void {
     for (const saved of snapshot.balls) {
       const ball = this.balls.find(b => b.playerId === saved.playerId)
       if (!ball) continue
@@ -1142,15 +1076,163 @@ export class WemblyGame {
     this.status.classList.remove('win')
     this.applyActivePlayer(Math.max(0, Math.min(this.partySize - 1, snapshot.activeIndex)))
     // Party mode: the previous shooter gets the handoff prompt again before the retry.
-    this.showHandoff(this.identity.playerId)
+    if (showHandoff) this.showHandoff(this.identity.playerId)
     const previous = snapshot.event
     if (previous) this.eventEl.textContent = previous
+  }
+
+  /** Take back the last shot: put the ball, turn, gates, chairs and stats back. */
+  private undo(): boolean {
+    const result = takeUndo(this.undoSnapshot, this.undoFlags())
+    if (!result.restored) return false
+    this.undoSnapshot = result.snapshot
+    this.applySnapshot(result.restored, true)
     // Append the undo notice to the history and show a short note on screen.
     this.eventLog.push('Undo — the last shot is taken back.')
     this.eventEl.textContent = 'Undo — the last shot is taken back.'
     this.updateHud()
     this.persistSoloRun()
     return true
+  }
+
+  // --- replay the last shot (F11) --------------------------------------------
+
+  private canReplay(): boolean {
+    const replay = this.lastReplay
+    if (!replay || !replayAvailable(replay, this.undoFlags())) return false
+    return replayMatchesLive(replay, this.liveUndoState())
+  }
+
+  /**
+   * Play the last shot again: restore the pre-shot state and fire the same
+   * launch velocity. The replayed shot counts as the shot, so the turn,
+   * wobble and undo snapshot end up as they do after a normal strike.
+   * If the live state moved on (resync, reload, reset), the record is stale:
+   * replay turns off and nothing is restored.
+   */
+  private replayLastShot(): boolean {
+    const replay = this.lastReplay
+    if (!replay) return false
+    if (!replayAvailable(replay, this.undoFlags())) return false
+    if (!replayMatchesLive(replay, this.liveUndoState())) {
+      this.lastReplay = null
+      this.updateHud()
+      return false
+    }
+    return this.playReplay(replay)
+  }
+
+  /** Restore a replay's pre-shot state and fire its recorded launch. */
+  private playReplay(replay: ShotReplay): boolean {
+    const snapshot = restoreUndoState(replay.state)
+    this.applySnapshot(snapshot, false)
+    this.undoSnapshot = snapshot
+    this.lastReplay = cloneReplay(replay)
+    this.turns += 1
+    this.wobble = replay.wobble
+    this.tamper = 0
+    const style = hittingStyle(replay.inputs.styleId)
+    const timing = styleTiming(style)
+    this.strikeDuration = timing.duration
+    this.strikeContactDelay = timing.contactDelay
+    this.lastWindup = styleChargeWindup(style, replay.inputs.power)
+    this.pendingVelocity = new THREE.Vector3(replay.velocity.x, replay.velocity.y, replay.velocity.z)
+    this.pendingNote = `REPLAY — ${replay.note}`
+    this.striking = true
+    this.strikeTime = 0
+    this.character.rotation.y = Math.atan2(replay.velocity.x, replay.velocity.z)
+    this.updateHud()
+    return true
+  }
+
+  // --- saved highlights and replay codes (F11) --------------------------------
+
+  /** Save the last shot to the highlight library. */
+  private saveHighlight(): boolean {
+    if (!this.lastReplay || !this.canReplay()) return false
+    this.highlights = addHighlight(this.highlights, this.lastReplay, Date.now())
+    writeHighlights(this.highlights)
+    this.highlightMsgEl.textContent = 'Highlight saved.'
+    this.event('Highlight saved. Open HIGHLIGHTS to play it again or copy its replay code.')
+    this.updateHud()
+    return true
+  }
+
+  private deleteHighlight(id: string): void {
+    this.highlights = removeHighlight(this.highlights, id)
+    writeHighlights(this.highlights)
+    this.highlightMsgEl.textContent = 'Highlight removed.'
+    this.renderHighlights()
+    this.updateHud()
+  }
+
+  /** Put a saved shot's replay code in the code box and try the clipboard. */
+  private copyHighlightCode(id: string): void {
+    const highlight = this.highlights.find(entry => entry.id === id)
+    if (!highlight) return
+    const code = encodeReplayCode(highlight.replay)
+    this.replayCodeEl.value = code
+    this.replayCodeEl.select()
+    const copied = () => {
+      this.highlightMsgEl.textContent = 'Replay code copied.'
+    }
+    const manual = () => {
+      this.highlightMsgEl.textContent = 'Replay code ready in the box — copy it by hand.'
+    }
+    const pending = navigator.clipboard?.writeText(code)
+    if (pending) pending.then(copied, manual)
+    else manual()
+  }
+
+  /** Play a shared replay code: decode it, then restore and fire that shot. */
+  private playReplayCode(code: string): boolean {
+    const replay = decodeReplayCode(code)
+    if (!replay) {
+      this.highlightMsgEl.textContent = 'That is not a valid Wembly replay code.'
+      return false
+    }
+    return this.playLibraryReplay(replay, 'Finish the current shot before playing a replay.')
+  }
+
+  private playHighlight(id: string): boolean {
+    const highlight = this.highlights.find(entry => entry.id === id)
+    if (!highlight) return false
+    return this.playLibraryReplay(highlight.replay, 'Finish the current shot before playing a saved shot.')
+  }
+
+  /** Play a saved or shared replay from the library modal. */
+  private playLibraryReplay(replay: ShotReplay, blockedNote: string): boolean {
+    if (!undoAvailable(replay.state, this.undoFlags())) {
+      this.highlightMsgEl.textContent = blockedNote
+      return false
+    }
+    const played = this.playReplay(replay)
+    if (played) this.closeHighlights()
+    return played
+  }
+
+  /** Title screen / HUD: open the highlight library and replay code box. */
+  openHighlights(): void {
+    this.highlightMsgEl.textContent = this.highlights.length
+      ? 'Pick a saved shot, or paste a replay code.'
+      : 'No saved shots yet. Take a shot, then press SAVE SHOT.'
+    this.renderHighlights()
+    this.highlightsModal.classList.remove('hidden')
+  }
+
+  private closeHighlights(): void {
+    this.highlightsModal.classList.add('hidden')
+  }
+
+  private renderHighlights(): void {
+    this.highlightListEl.innerHTML = this.highlights.length
+      ? this.highlights
+          .map(
+            h =>
+              `<div class="highlight-row"><span class="highlight-note">${escapeText(h.replay.note)}</span><span class="highlight-actions"><button type="button" class="highlight-btn" data-highlight="${h.id}" data-act="play">PLAY</button><button type="button" class="highlight-btn" data-highlight="${h.id}" data-act="code">CODE</button><button type="button" class="highlight-btn" data-highlight="${h.id}" data-act="remove" aria-label="Remove saved shot">✕</button></span></div>`,
+          )
+          .join('')
+      : '<p class="highlight-empty">No saved shots yet.</p>'
   }
 
   // --- resume solo run (F7) -----------------------------------------------
@@ -1271,6 +1353,7 @@ export class WemblyGame {
     this.won = false
     this.winnerId = null
     this.undoSnapshot = null
+    this.lastReplay = null
     this.wrestling = null
     this.blockedWait = 0
     this.wrestlingTime = 0
@@ -1314,6 +1397,21 @@ export class WemblyGame {
     undo: (): boolean => this.undo(),
   }
 
+  /** Test hooks (F11): instant replay, saved highlights and replay codes. */
+  readonly debugReplay = {
+    available: (): boolean => this.canReplay(),
+    replay: (): boolean => this.replayLastShot(),
+    save: (): boolean => this.saveHighlight(),
+    highlights: (): { id: string; note: string }[] => this.highlights.map(h => ({ id: h.id, note: h.replay.note })),
+    playHighlight: (id: string): boolean => this.playHighlight(id),
+    removeHighlight: (id: string): void => this.deleteHighlight(id),
+    code: (id: string): string => {
+      const highlight = this.highlights.find(h => h.id === id)
+      return highlight ? encodeReplayCode(highlight.replay) : ''
+    },
+    playCode: (code: string): boolean => this.playReplayCode(code),
+  }
+
   /** Test hooks (F9): frame-time sample window, low-end profile and budget verdict. */
   readonly debugPerf = {
     reset: (): void => {
@@ -1331,6 +1429,7 @@ export class WemblyGame {
     arm: (partnerId: string, gates = 0): boolean => {
       if (this.shotInMotion || this.striking || this.won) return false
       this.undoSnapshot = null
+      this.lastReplay = null
       const other = this.balls.find(ball => ball.playerId === partnerId && ball.playing)
       const shooter = this.activeBall
       if (!other || other === shooter) return false
@@ -1408,6 +1507,8 @@ export class WemblyGame {
     if (this.strokeKind === 'shot' && !this.won && this.checkTouching()) return
     this.endTurn()
     this.persistSoloRun()
+    // Remember the settled state so a later replay checks the live state first (F11).
+    if (this.lastReplay && this.strokeKind === 'shot') this.lastReplay.expected = captureUndoState(this.liveUndoState())
   }
 
   /** True (and prompts) when the active ball may invoke the Balls Touching rule. */
@@ -1459,6 +1560,7 @@ export class WemblyGame {
     if (!shooter || !other) return false
     this.touchingChoice = null
     this.undoSnapshot = null
+    this.lastReplay = null
     if (pick === 'extra-shot') {
       this.event(`${this.playerName(shooter.playerId)} takes the extra shot.`)
       this.updateHud()
@@ -1792,6 +1894,11 @@ export class WemblyGame {
         }
         return
       }
+      // The highlights modal owns the keyboard while it is open: Esc closes it.
+      if (!this.highlightsModal.classList.contains('hidden')) {
+        if (event.code === 'Escape') this.closeHighlights()
+        return
+      }
       if (this.menuOpen) return
       const act = actionFor(event.code)
       if (act === 'aim-left' || event.code === 'ArrowLeft') this.adjustAim(-1, event.shiftKey)
@@ -1811,6 +1918,9 @@ export class WemblyGame {
       if (act === 'style' && !event.repeat) this.cycleHittingStyle()
       if (act === 'undo' && !event.repeat) {
         if (!this.undo()) this.event('Nothing to undo right now.')
+      }
+      if (event.code === 'KeyB' && !event.repeat) {
+        if (!this.replayLastShot()) this.event('Nothing to replay right now.')
       }
       if (act === 'party' && !event.repeat) this.cyclePartySize()
       if (event.code === 'KeyK' && !event.repeat) this.toggleWrestlingCamera()
@@ -1945,6 +2055,9 @@ export class WemblyGame {
     this.undoBtn?.addEventListener('click', () => {
       if (!this.undo()) this.event('Nothing to undo right now.')
     })
+    this.replayBtn?.addEventListener('click', () => {
+      if (!this.replayLastShot()) this.event('Nothing to replay right now.')
+    })
     this.tutorialNext.addEventListener('click', () => this.advanceTutorial())
     this.tutorialSkip.addEventListener('click', () => this.closeTutorial())
     this.tutorialBtn?.addEventListener('click', () => this.openTutorial(0))
@@ -1970,6 +2083,20 @@ export class WemblyGame {
       this.renderKeybind()
     })
     this.keybindClose.addEventListener('click', () => this.closeKeybind())
+    this.highlightsClose.addEventListener('click', () => this.closeHighlights())
+    this.highlightLoadBtn.addEventListener('click', () => this.playReplayCode(this.replayCodeEl.value))
+    this.highlightListEl.addEventListener('click', event => {
+      const btn = (event.target as HTMLElement).closest<HTMLElement>('.highlight-btn')
+      const id = btn?.dataset.highlight
+      if (!btn || !id) return
+      if (btn.dataset.act === 'play') this.playHighlight(id)
+      else if (btn.dataset.act === 'code') this.copyHighlightCode(id)
+      else if (btn.dataset.act === 'remove') this.deleteHighlight(id)
+    })
+    this.saveHighlightBtn?.addEventListener('click', () => {
+      if (!this.saveHighlight()) this.event('Nothing to save right now.')
+    })
+    this.openHighlightsBtn?.addEventListener('click', () => this.openHighlights())
   }
 
   // --- title screen, first-run tutorial, sound ------------------------------
@@ -2247,7 +2374,8 @@ export class WemblyGame {
     const luck = this.skillshotArmed
     this.skillshotArmed = false
     // Save the pre-shot state so U / UNDO can take the shot back (F2).
-    this.undoSnapshot = captureUndoState(this.liveUndoState())
+    const preShot = captureUndoState(this.liveUndoState())
+    this.undoSnapshot = preShot
     this.turns += 1
     // One shared launch path (B10/B11): charge + handle + grass + tamper +
     // style, with all randomness injected as rolls. Style modifiers are
@@ -2280,6 +2408,14 @@ export class WemblyGame {
       shotNote += ` / style ×${launch.styleSpeedMul.toFixed(2)}`
     }
     if (luck) shotNote += ` / Luckshot ${this.resolveLuckshot(launchVelocity)}`
+    // Save the shot record so B / REPLAY can play it again (F11).
+    this.lastReplay = makeReplay(
+      preShot,
+      { angle: this.angle, handleHeight: this.handleHeight, power: charge, styleId: this.style.id },
+      launchVelocity,
+      shotNote,
+      this.wobble,
+    )
     // Swing first: the mallet strikes the ball at STRIKE_CONTACT_DELAY, and the
     // physics impulse is applied then so the hit lines up with the animation.
     this.pendingVelocity = launchVelocity
@@ -2344,6 +2480,7 @@ export class WemblyGame {
     this.touchingChoice = null
     this.winnerId = null
     this.undoSnapshot = null
+    this.lastReplay = null
     this.strokeKind = 'shot'
     this.turns = 0
     this.piuha = 0
@@ -2837,6 +2974,10 @@ export class WemblyGame {
     this.tamperFill.style.width = `${(clampTamper(this.tamper) / TAMPER.max) * 100}%`
     this.tamperCount.textContent = `x${clampTamper(this.tamper)}`
     if (this.undoBtn) this.undoBtn.disabled = !this.canUndo()
+    const replayReady = this.canReplay()
+    if (this.replayBtn) this.replayBtn.classList.toggle('hidden', !replayReady)
+    if (this.saveHighlightBtn) this.saveHighlightBtn.classList.toggle('hidden', !replayReady)
+    if (this.openHighlightsBtn) this.openHighlightsBtn.classList.toggle('hidden', this.highlights.length === 0)
     if (!this.won) {
       this.status.textContent = this.handoff
         ? 'HANDOFF'

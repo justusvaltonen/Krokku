@@ -43,7 +43,7 @@ export function setUi(): void {
           <p><kbd>1 2 3</kbd> pick a wrestling finisher at round end</p>
           <p><kbd>1</kbd> extra shot · <kbd>2</kbd> Newton cradle when balls touch</p>
           <p><kbd data-key="party">P</kbd> party size 1–6 players (starts a fresh round)</p>
-          <p><kbd data-key="undo">U</kbd> undo the last shot</p>
+          <p><kbd data-key="undo">U</kbd> undo the last shot · <kbd>B</kbd> replay the last shot</p>
         </div>
         <button id="vectors-toggle">ELEVATION VECTORS: ON</button>
         <button id="style-cycle">HITTING STYLE: ONE-HAND — H TO CYCLE</button>
@@ -66,6 +66,9 @@ export function setUi(): void {
           <button id="open-tutorial" type="button">HOW TO PLAY</button>
           <button id="sound-toggle" type="button" aria-pressed="true">SOUND: ON</button>
           <button id="undo-shot" type="button" title="Undo the last shot (U)" aria-label="Undo the last shot" disabled>UNDO — U</button>
+          <button id="replay-shot" type="button" title="Replay the last shot (B)" aria-label="Replay the last shot" class="hidden">REPLAY — B</button>
+          <button id="save-highlight" type="button" title="Save this shot as a highlight" aria-label="Save this shot as a highlight" class="hidden">SAVE SHOT</button>
+          <button id="open-highlights" type="button" title="Open saved highlights and replay codes" aria-label="Open saved highlights" class="hidden">HIGHLIGHTS</button>
         </div>
         <button id="continue-run" class="continue-run hidden" type="button">CONTINUE SOLO RUN</button>
       </section>
@@ -104,6 +107,7 @@ export function setUi(): void {
           <button id="menu-colours" type="button" aria-pressed="false">PLAYER COLOURS: STANDARD</button>
           <button id="menu-motion" type="button" aria-pressed="false">MOTION: FULL</button>
           <button id="menu-keys" type="button">CHANGE KEYS</button>
+          <button id="menu-highlights" type="button">HIGHLIGHTS</button>
           <button id="menu-how" type="button">HOW TO PLAY</button>
           <button id="menu-editor" type="button">LEVEL EDITOR</button>
         </div>
@@ -156,6 +160,18 @@ export function setUi(): void {
         <div id="keybind-list" class="keybind-list"></div>
         <p id="keybind-msg" class="keybind-msg" role="status" aria-live="polite"></p>
         <div class="modal-actions"><button id="keybind-reset" type="button">RESET KEYS</button><button id="keybind-close" type="button" class="primary">CLOSE</button></div>
+      </div>
+    </div>
+    <div id="highlights-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="highlights-title">
+      <div class="modal-card highlights-card">
+        <div class="eyebrow">REPLAY · HIGHLIGHTS</div>
+        <h2 id="highlights-title">SHOT HIGHLIGHTS</h2>
+        <p>Save a shot, play a saved shot again, or share a replay code with a friend.</p>
+        <div id="highlight-list" class="highlight-list"></div>
+        <p id="highlight-msg" class="keybind-msg" role="status" aria-live="polite"></p>
+        <p class="replay-code-label">REPLAY CODE</p>
+        <textarea id="replay-code" class="replay-code" rows="3" spellcheck="false" placeholder="Paste a replay code here, then press PLAY CODE."></textarea>
+        <div class="modal-actions"><button id="highlight-load" type="button">PLAY CODE</button><button id="highlights-close" type="button" class="primary">CLOSE</button></div>
       </div>
     </div>
     <div id="luck-modal" class="modal hidden">

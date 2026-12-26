@@ -42,6 +42,7 @@ On touch screens, tap ←/→ to aim and ↓/↑ for handle height. Hold **Hold 
 - `H` cycle hitting style; `V` elevation vectors on/off
 - `T` tamper the grass (more power and more spread); `G` grass; `Z` wobble
 - `L` optional Luckshot; `Y` accept, `N` decline
+- `U` undo the last shot; `B` replay the last shot
 - `Q` `E` rotate camera; `=` `-` zoom; `,` `.` strafe; `C` reset camera
 - Right mouse drag orbit; Shift + right mouse drag pan; wheel zoom
 

@@ -54,7 +54,7 @@ describe('key remapping (F10)', () => {
 
   it('accepts letters, Space and F-keys, and rejects reserved keys', () => {
     for (const code of ['KeyA', 'KeyX', 'Space', 'F1', 'F12']) expect(isBindableCode(code)).toBe(true)
-    for (const code of ['Escape', 'Enter', 'Tab', 'ArrowLeft', 'KeyR', 'KeyG', 'KeyZ', 'KeyC', 'KeyY', 'KeyN', 'Digit1', 'Numpad2', '', 'KeyAA', 'F13']) {
+    for (const code of ['Escape', 'Enter', 'Tab', 'ArrowLeft', 'KeyR', 'KeyG', 'KeyZ', 'KeyC', 'KeyY', 'KeyN', 'KeyB', 'Digit1', 'Numpad2', '', 'KeyAA', 'F13']) {
       expect(isBindableCode(code)).toBe(false)
     }
   })
