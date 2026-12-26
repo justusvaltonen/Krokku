@@ -11,6 +11,9 @@
  *      the player camera still (no stage camera move); full motion plays the
  *      show and moves the camera
  *   5. the standard palette returns when the switch is off
+ *   6. CHANGE KEYS panel: reserved keys are rejected, a new strike key works
+ *      for a real shot while the old key does nothing, a taken key swaps,
+ *      remaps persist across a reload and RESET KEYS restores the defaults
  * Zero console/page/HTTP errors required throughout.
  */
 import { readFileSync } from 'node:fs'
@@ -82,6 +85,32 @@ check((await coloursBtn.getAttribute('aria-pressed')) === 'false', 'colour switc
 check((await motionBtn.innerText()).trim() === 'MOTION: FULL', 'title screen motion switch starts at FULL')
 check((await motionBtn.getAttribute('aria-pressed')) === 'false', 'motion switch aria-pressed is false by default')
 
+// --- 0b. key remapping panel: bind strike to F, reserved key rejected ------
+const keyBtn = action => page.locator(`#keybind-list .keybind-btn[data-action="${action}"]`)
+await page.click('#menu-keys')
+await page.waitForSelector('#keybind-modal:not(.hidden)')
+check((await page.locator('#keybind-list .keybind-row').count()) === 10, 'key panel lists ten remappable controls')
+check((await keyBtn('strike').innerText()).trim() === 'SPACE', 'strike starts on SPACE')
+await keyBtn('strike').click()
+check((await keyBtn('strike').innerText()).trim() === 'PRESS A KEY…', 'clicking a control waits for a key press')
+await page.keyboard.press('r')
+check((await page.locator('#keybind-msg').innerText()).includes('reserved'), 'reserved key R is rejected')
+check((await keyBtn('strike').innerText()).trim() === 'SPACE', 'strike stays on SPACE after a reserved key')
+await keyBtn('strike').click()
+await page.keyboard.press('f')
+check((await keyBtn('strike').innerText()).trim() === 'F', 'strike is rebound to F')
+check((await page.locator('#keybind-msg').innerText()).includes('Hold to strike is now F'), 'key panel confirms the new strike key')
+const strikeState = await snap()
+check(strikeState.keymap.strike === 'KeyF', 'game snapshot reports strike on KeyF')
+await keyBtn('aim-left').click()
+await page.keyboard.press('d')
+check((await keyBtn('aim-left').innerText()).trim() === 'D' && (await keyBtn('aim-right').innerText()).trim() === 'A', 'binding a taken key swaps the two controls')
+await keyBtn('aim-left').click()
+await page.keyboard.press('a')
+check((await keyBtn('aim-left').innerText()).trim() === 'A' && (await keyBtn('aim-right').innerText()).trim() === 'D', 'swapping back restores aim left A and aim right D')
+await page.click('#keybind-close')
+check(await page.locator('#keybind-modal').evaluate(el => el.classList.contains('hidden')), 'key panel closes')
+
 await coloursBtn.click()
 await motionBtn.click()
 await page.waitForTimeout(120)
@@ -116,6 +145,8 @@ check(ho.visible === true, 'pass-the-device prompt shows after START')
 check(ho.title === 'Generic Croquet Player' && ho.colour === '#56b4e9', `handoff prompt uses the colour-blind colour (${ho.colour})`)
 check(state.clubColors?.grip === 0x56b4e9 && state.clubColors?.marker === 0x56b4e9, 'active club grip and marker use the colour-blind colour')
 await page.screenshot({ path: `${SHOTS}/accessibility-colour-blind.png` })
+await page.locator('#handoff-start').click()
+await page.waitForTimeout(150)
 
 await page.evaluate(() => window.__wembly.debugParty.setActive('rest-api'))
 await page.waitForTimeout(150)
@@ -123,6 +154,39 @@ state = await snap()
 check((await page.locator('#player-name').innerText()).trim() === 'REST-API', 'nameplate names the new active player')
 check((await cssVar('#nameplate')) === '#cc79a7', `nameplate follows REST-API's colour-blind colour (${await cssVar('#nameplate')})`)
 check(state.clubColors?.grip === 0xcc79a7 && state.clubColors?.marker === 0xcc79a7, 'active club switches to the colour-blind colour of REST-API')
+
+// --- 1b. remapped strike key takes a real shot; old key does nothing --------
+const beforeTurns = (await snap()).turns
+await page.keyboard.down('Space')
+await page.waitForTimeout(200)
+state = await snap()
+check(state.charging === false, 'old SPACE key no longer charges a shot')
+await page.keyboard.up('Space')
+await page.waitForTimeout(100)
+check((await snap()).turns === beforeTurns, 'old SPACE key takes no shot')
+await page.keyboard.down('f')
+await page.waitForTimeout(250)
+state = await snap()
+check(state.charging === true && state.chargeSource === 'keyboard', 'new F key charges the shot')
+check((await page.locator('#event').innerText()).includes('release F to strike'), 'shot hint names the new strike key')
+await page.keyboard.up('f')
+const shot = await waitState(s => s.turns > beforeTurns, 4000)
+check(shot !== null, `new F key releases a real shot (turns ${beforeTurns} → ${shot?.turns})`)
+// Restart the round: the shot proved the remapped key, and the balls and the
+// camera are back at rest before the reduced-motion wrestling checks.
+await page.keyboard.press('r')
+await page.waitForSelector('#handoff:not(.hidden)', { timeout: 8000 })
+await page.locator('#handoff-start').click()
+await page.waitForFunction(
+  () => {
+    const c = window.__wembly.debugState().camera
+    const prev = window.__cameraRest
+    window.__cameraRest = c
+    return !!prev && Math.hypot(c.x - prev.x, c.y - prev.y, c.z - prev.z) < 0.0005
+  },
+  null,
+  { timeout: 8000 },
+)
 
 // --- 2. reduced motion: still camera + frozen wrestling stage ---------------
 check((await trigger()) === true, 'forced wrestling event fires on the fixture course')
@@ -144,6 +208,14 @@ check((await page.locator('#menu-colours').innerText()).trim() === 'PLAYER COLOU
 check((await page.locator('#menu-motion').innerText()).trim() === 'MOTION: REDUCED', 'reduced motion persists after reload')
 state = await snap()
 check(state.accessibility.colourBlind === true && state.accessibility.reducedMotion === true, 'reloaded game reports both switches on')
+await page.click('#menu-keys')
+await page.waitForSelector('#keybind-modal:not(.hidden)')
+check((await keyBtn('strike').innerText()).trim() === 'F', 'remapped strike key persists after reload')
+await page.click('#keybind-reset')
+check((await keyBtn('strike').innerText()).trim() === 'SPACE', 'RESET KEYS restores SPACE')
+state = await snap()
+check(state.keymap.strike === 'Space' && state.keymap['aim-left'] === 'KeyA', 'snapshot reports default keys after reset')
+await page.click('#keybind-close')
 
 // --- 4. switch both off again: standard palette + full motion ----------------
 await page.click('#menu-colours')

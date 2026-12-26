@@ -37,6 +37,7 @@ const SMOKES = [
   'verify-wrestling.mjs', // B8 wrestling simulation
   'verify-touching.mjs', // multiplayer turns + Balls Touching / Newton cradle
   'verify-visual.mjs', // F8 key-view screenshots vs tests/visual references
+  'verify-performance.mjs', // F9 frame-time budget under the low-end profile
 ]
 
 const RAW_PORT = process.env.WEMBLY_PORT
