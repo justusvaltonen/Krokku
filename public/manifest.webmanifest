@@ -1,0 +1,26 @@
+{
+  "name": "Wembly — Wobbly Backyard Croquet",
+  "short_name": "Wembly",
+  "description": "A 3D backyard croquet game: aim the mallet, strike the ball and pass every gate.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#1b2425",
+  "theme_color": "#1b2425",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

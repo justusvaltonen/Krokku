@@ -11,6 +11,7 @@ import {
   readTutorialSeen,
   safeGetItem,
   safeSetItem,
+  tutorialContent,
   tutorialStepAt,
   writeSoundEnabled,
 } from '../src/game/tutorial'
@@ -61,11 +62,33 @@ describe('first-run tutorial (F5)', () => {
       expect(step.title.length).toBeGreaterThan(3)
       expect(step.body.length).toBeGreaterThan(10)
       expect(step.keys.length).toBeGreaterThan(0)
+      expect(step.touchBody.length).toBeGreaterThan(10)
+      expect(step.touchKeys.length).toBeGreaterThan(0)
       expect(step.eyebrow).toMatch(new RegExp(`/ ${TUTORIAL_STEPS.length}`))
     }
     const handoff = TUTORIAL_STEPS.find(step => step.id === 'handoff')!
     expect(handoff.body).toMatch(/PASS THE DEVICE/i)
     expect(handoff.body).toMatch(/START TURN/i)
+  })
+
+  it('shows touch wording without keyboard key names when touch controls are shown', () => {
+    for (const step of TUTORIAL_STEPS) {
+      const desktop = tutorialContent(step, false)
+      expect(desktop).toEqual({ body: step.body, keys: step.keys })
+      const touch = tutorialContent(step, true)
+      expect(touch.body).toBe(step.touchBody)
+      expect(touch.keys).toEqual(step.touchKeys)
+      const text = `${touch.body} ${touch.keys.join(' ')}`
+      expect(text).not.toMatch(/\bSPACE\b|\bENTER\b|Press [A-Z]\b|\bA D\b|\bW S\b/)
+    }
+    const shoot = tutorialContent(tutorialStepAt(1), true)
+    expect(shoot.body).toMatch(/HOLD TO STRIKE/i)
+    expect(shoot.keys.join(' ')).toMatch(/Hold to strike/i)
+    const handoff = tutorialContent(TUTORIAL_STEPS.find(step => step.id === 'handoff')!, true)
+    expect(handoff.body).toMatch(/START TURN/i)
+    expect(handoff.body).toMatch(/title screen/i)
+    // The desktop wording still names the keys.
+    expect(tutorialContent(tutorialStepAt(1), false).body).toMatch(/SPACE/)
   })
 
   it('clamps step indexes and never returns undefined', () => {

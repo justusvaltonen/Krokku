@@ -88,6 +88,7 @@ h1 { margin: 3px 0 0; color: var(--ink); font-size: clamp(28px, 4vw, 54px); line
 .controls > button { margin-top: 9px; padding: 8px 10px; }
 .controls-toggle { width: auto; margin: 0; padding: 4px 9px; border-radius: 999px; font-size: 9px; letter-spacing: .08em; }
 .controls-keys { padding-top: 1px; }
+.keys-touch { display: none; }
 .controls p { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.35; }
 kbd { display: inline-block; padding: 2px 5px; border: 1px solid rgba(255,255,255,.23); border-bottom-width: 2px; border-radius: 4px; color: var(--ink); font: 500 9px 'DM Mono', monospace; }
 button { width: 100%; margin-top: 13px; padding: 10px 12px; border: 1px solid rgba(255, 239, 167, .36); border-radius: 9px; background: transparent; color: var(--yellow); cursor: pointer; font: 600 11px 'DM Mono', monospace; letter-spacing: .06em; }
@@ -258,6 +259,8 @@ button:hover { background: rgba(255, 211, 92, .12); }
     user-select: none;
     -webkit-touch-callout: none;
   }
+  #controls-keys > p { display: none; }
+  .keys-touch { display: block; }
   .touch-controls button { min-height: 48px; margin: 0; background: var(--panel); font-size: 15px; }
   .touch-controls button:active { background: #4a442c; }
   #touch-strike { font-size: 11px; }

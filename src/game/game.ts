@@ -130,8 +130,10 @@ import {
   markTutorialSeen,
   nextTutorialStep,
   readTutorialSeen,
+  tutorialContent,
   tutorialStepAt,
 } from './tutorial'
+import { chargeHint, partyHint, replayHint, styleHint, touchControlsShown, undoHint } from './hints'
 import { SOLO_RUN_VERSION, clearSoloRun, isResumable, readSoloRun, writeSoloRun } from './resume'
 import type { SoloRun } from './resume'
 
@@ -1942,7 +1944,7 @@ export class WemblyGame {
           if (!event.repeat) this.dismissHandoff()
           return
         }
-        if (!event.repeat) this.beginCharge('keyboard', `release ${keyLabel(boundKey('strike'))} to strike.`)
+        if (!event.repeat) this.beginCharge('keyboard', chargeHint(keyLabel(boundKey('strike')), touchControlsShown()))
         return
       }
       if (this.handoff && !event.repeat && (event.code === 'Enter' || event.code === 'NumpadEnter')) {
@@ -2141,13 +2143,9 @@ export class WemblyGame {
     const last = this.tutorialStep >= TUTORIAL_STEPS.length - 1
     this.tutorialCountEl.textContent = step.eyebrow
     this.tutorialTitleEl.textContent = step.title
-    const touch = window.matchMedia('(any-pointer: coarse)').matches
-    this.tutorialBodyEl.textContent = touch && step.id === 'shoot'
-      ? 'Press and hold HOLD TO STRIKE to charge the mallet. Lift your finger to swing.'
-      : step.body
-    const keys = touch && step.id === 'aim' ? ['← → Aim', '↓ ↑ Handle']
-      : touch && step.id === 'shoot' ? ['Hold to strike'] : step.keys
-    this.tutorialKeysEl.innerHTML = keys.map(key => `<kbd>${key}</kbd>`).join('')
+    const content = tutorialContent(step, touchControlsShown())
+    this.tutorialBodyEl.textContent = content.body
+    this.tutorialKeysEl.innerHTML = content.keys.map(key => `<kbd>${key}</kbd>`).join('')
     this.tutorialNext.textContent = last ? 'GOT IT' : 'NEXT'
   }
 
@@ -2223,16 +2221,22 @@ export class WemblyGame {
   /** Keep key hints in the controls card, buttons and counters in step with the keymap. */
   private syncKeyLabels(): void {
     const map = keyMap()
+    const touch = touchControlsShown()
     for (const el of document.querySelectorAll<HTMLElement>('[data-key]')) {
       el.textContent = keyLabel(map[el.dataset.key as KeyAction])
     }
     if (this.undoBtn) {
-      const undo = keyLabel(boundKey('undo'))
-      this.undoBtn.textContent = `UNDO — ${undo}`
-      this.undoBtn.title = `Undo the last shot (${undo})`
+      const undo = undoHint(keyLabel(map.undo), touch)
+      this.undoBtn.textContent = undo.text
+      this.undoBtn.title = undo.title
     }
-    this.styleBtn.textContent = `HITTING STYLE: ${this.style.label.toUpperCase()} — ${keyLabel(boundKey('style'))} TO CYCLE`
-    this.partyBtn.textContent = `PARTY: ${this.partySize} PLAYER${this.partySize === 1 ? '' : 'S'} — ${keyLabel(boundKey('party'))} TO CHANGE`
+    if (this.replayBtn) {
+      const replay = replayHint(touch)
+      this.replayBtn.textContent = replay.text
+      this.replayBtn.title = replay.title
+    }
+    this.styleBtn.textContent = styleHint(this.style.label, keyLabel(map.style), touch)
+    this.partyBtn.textContent = partyHint(this.partySize, keyLabel(map.party), touch)
   }
 
   /** Repaint every party view (balls, clubs, scoreboard, nameplate, handoff). */
@@ -2294,7 +2298,7 @@ export class WemblyGame {
     this.styleNameEl.textContent = this.style.label
     this.styleHintEl.textContent = this.style.hint
     this.stylePoseEl.innerHTML = this.style.poseSvg
-    this.styleBtn.textContent = `HITTING STYLE: ${this.style.label.toUpperCase()} — ${keyLabel(boundKey('style'))} TO CYCLE`
+    this.styleBtn.textContent = styleHint(this.style.label, keyLabel(boundKey('style')), touchControlsShown())
   }
 
   /** Party size 1..roster size: the first N roster players play; changing it resets the course. */
@@ -2963,7 +2967,7 @@ export class WemblyGame {
       this.renderScoreboard()
     }
     this.turnsEl.textContent = String(this.turns)
-    this.partyBtn.textContent = `PARTY: ${this.partySize} PLAYER${this.partySize === 1 ? '' : 'S'} — ${keyLabel(boundKey('party'))} TO CHANGE`
+    this.partyBtn.textContent = partyHint(this.partySize, keyLabel(boundKey('party')), touchControlsShown())
     this.gateEl.textContent = this.currentGate < this.gates.length ? `${this.currentGate + 1} / ${this.gates.length}` : 'FINISH'
     this.grassEl.textContent = this.grass
     this.wobbleEl.textContent = `${this.wobbleMode} · ${Math.round(this.wobble * 100)}%`

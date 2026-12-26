@@ -10,9 +10,13 @@ export type TutorialStep = {
   /** Short kicker shown above the step title. */
   eyebrow: string
   title: string
+  /** Keyboard / mouse wording. */
   body: string
   /** Key caps / actions shown at the bottom of the step. */
   keys: string[]
+  /** Wording used when the on-screen touch controls are shown. */
+  touchBody: string
+  touchKeys: string[]
 }
 
 export const TUTORIAL_STEPS: readonly TutorialStep[] = [
@@ -22,6 +26,8 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     title: 'Aim the shot',
     body: 'Turn the aim line toward the next gate. Raise or lower the handle to change the launch angle.',
     keys: ['← →', 'or A D', '↑ ↓', 'or W S'],
+    touchBody: 'Tap ← → to turn the aim line toward the next gate. Tap ↓ ↑ to raise or lower the handle.',
+    touchKeys: ['← → Aim', '↓ ↑ Handle'],
   },
   {
     id: 'shoot',
@@ -29,6 +35,8 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     title: 'Charge and strike',
     body: 'Hold SPACE (or the left mouse button) to charge the mallet. Release to swing and strike the ball.',
     keys: ['SPACE', 'hold, then release'],
+    touchBody: 'Press and hold HOLD TO STRIKE to charge the mallet. Lift your finger to swing.',
+    touchKeys: ['Hold to strike', 'hold, then lift'],
   },
   {
     id: 'style',
@@ -36,6 +44,8 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     title: 'Pick a hitting style',
     body: 'Press H to cycle the five hitting styles. Each style has its own pose and its own bounded shot physics.',
     keys: ['H'],
+    touchBody: 'Each hitting style has its own pose and its own shot physics. On a tablet or wide screen, tap HITTING STYLE to cycle them.',
+    touchKeys: ['HITTING STYLE button'],
   },
   {
     id: 'handoff',
@@ -43,8 +53,15 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     title: 'Party mode: pass the device',
     body: 'With 2–5 players, a PASS THE DEVICE prompt names the next player before each turn. Pass the device, then press START TURN, SPACE or ENTER. Press P to change the party size. Press U to take back your last shot.',
     keys: ['P', 'U', 'SPACE / ENTER'],
+    touchBody: 'With 2–5 players, a PASS THE DEVICE prompt names the next player before each turn. Pass the phone, then tap START TURN. Pick the party size on the title screen, and tap UNDO in the HUD to take back a shot.',
+    touchKeys: ['START TURN', 'UNDO'],
   },
 ]
+
+/** Wording for one step: touch text when the touch controls are shown, keyboard text otherwise. */
+export function tutorialContent(step: TutorialStep, touch: boolean): { body: string; keys: string[] } {
+  return touch ? { body: step.touchBody, keys: step.touchKeys } : { body: step.body, keys: step.keys }
+}
 
 export const TUTORIAL_SEEN_KEY = 'wembly.tutorial.seen'
 export const SOUND_KEY = 'wembly.sound'

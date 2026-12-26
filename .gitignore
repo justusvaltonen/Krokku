@@ -26,6 +26,8 @@ server/data/
 # Visual regression references (F8) are source, not artefacts
 !tests/visual/*.png
 !tests/visual/*/*.png
+# App icons for the web app manifest are source too
+!public/icons/*.png
 *.jpg
 *.jpeg
 *.mp4

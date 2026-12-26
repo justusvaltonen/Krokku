@@ -44,6 +44,12 @@ export function setUi(): void {
           <p><kbd>1</kbd> extra shot · <kbd>2</kbd> Newton cradle when balls touch</p>
           <p><kbd data-key="party">P</kbd> party size 1–6 players (starts a fresh round)</p>
           <p><kbd data-key="undo">U</kbd> undo the last shot · <kbd>B</kbd> replay the last shot</p>
+          <div class="keys-touch">
+            <p><kbd>← →</kbd> aim · <kbd>↑ ↓</kbd> handle height</p>
+            <p><kbd>Hold to strike</kbd> press and hold to charge — lift your finger to swing</p>
+            <p>On a tablet or wide screen the buttons below change hitting style and party size.</p>
+            <p>Party mode: pass the phone, then tap START TURN. Tap UNDO to take back a shot.</p>
+          </div>
         </div>
         <button id="vectors-toggle">ELEVATION VECTORS: ON</button>
         <button id="style-cycle">HITTING STYLE: ONE-HAND — H TO CYCLE</button>
