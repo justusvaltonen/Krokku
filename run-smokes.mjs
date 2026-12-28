@@ -39,6 +39,7 @@ const SMOKES = [
   'verify-visual.mjs', // F8 key-view screenshots vs tests/visual references
   'verify-performance.mjs', // F9 frame-time budget under the low-end profile
   'verify-replay.mjs', // F11 replay the last shot
+  'verify-offline.mjs', // offline shell: service worker caches the app, boots offline
 ]
 
 const RAW_PORT = process.env.WEMBLY_PORT

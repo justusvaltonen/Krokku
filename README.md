@@ -35,7 +35,7 @@ versions. Keys `1` to `5` switch versions; `Space` pauses and `R` restarts.
 
 ## Controls (play mode)
 
-On touch screens, tap ←/→ to aim and ↓/↑ for handle height. Hold **Hold to strike** to charge, then lift your finger to swing. On Android or iPhone, open the page and use the browser menu's **Add to home screen** for a full-screen Wembly icon (web app manifest in `public/manifest.webmanifest`).
+On touch screens, tap ←/→ to aim and ↓/↑ for handle height. Hold **Hold to strike** to charge, then lift your finger to swing. On Android or iPhone, open the page and use the browser menu's **Add to home screen** for a full-screen Wembly icon (web app manifest in `public/manifest.webmanifest`). The built site registers a service worker (`dist/sw.js`, generated from `src/pwa/swPlan.ts`) that caches the app files, so the installed icon opens offline and Chrome offers **Install app**.
 
 - `←` `→` or `A` `D` aim; `↑` `↓` or `W` `S` handle height (hold Shift for fine steps)
 - `Space` hold to wind the mallet, release to swing

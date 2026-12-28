@@ -107,3 +107,14 @@ if (mode === 'editor') {
     })
   }
 }
+
+// Offline shell: the built site registers sw.js, which caches the app files so
+// the home-screen icon opens without a network. Static hosting only; the dev
+// server has no sw.js, so registration runs in production builds only.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker
+    .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })
+    .catch(() => {
+      /* offline support is optional */
+    })
+}
