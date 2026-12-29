@@ -4,9 +4,8 @@
  * Pure data + math — no Three.js, no DOM — so every rule is deterministic and
  * testable with injected rolls:
  *   - equal-mass ball-vs-ball contact (near full momentum transfer),
- *   - the Balls Touching rule: when the shooter's ball comes to rest touching
- *     another player's ball and both players have passed the same number of
- *     gates, the shooter chooses an extra shot or a Newton's cradle strike,
+ *   - on an equal-gate hit after gate 1, the shooter can choose an extra
+ *     shot or a Newton's cradle strike once per gate, after the balls settle,
  *   - the Newton's cradle: foot on own ball, mallet driven straight down. A
  *     clean hit blasts the other ball; usually the mallet lands on the
  *     shooter's own foot instead, and the shooter may miss a turn for urgent
@@ -106,7 +105,7 @@ export type BallCollision = {
 }
 
 /**
- * Resolve one equal-mass ball-vs-ball contact in the horizontal plane.
+ * Resolve one ball-vs-ball contact in the horizontal plane.
  * Overlapping balls are separated half each along the contact normal and the
  * normal velocity components are exchanged with restitution. With the default
  * restitution a rolling ball that hits a resting ball nearly stops and the
@@ -118,6 +117,7 @@ export function resolveBallCollision(
   b: CollisionBall,
   radius: number,
   restitution: number = TOUCHING.restitution,
+  sizeAndMass = { radiusA: radius, radiusB: radius, massA: 1, massB: 1 },
 ): BallCollision {
   const copiedA: CollisionBall = { position: { ...a.position }, velocity: { ...a.velocity } }
   const copiedB: CollisionBall = { position: { ...b.position }, velocity: { ...b.velocity } }
@@ -126,7 +126,7 @@ export function resolveBallCollision(
   const dx = b.position.x - a.position.x
   const dz = b.position.z - a.position.z
   const distance = Math.hypot(dx, dz)
-  const contact = 2 * radius
+  const contact = sizeAndMass.radiusA + sizeAndMass.radiusB
   if (!(distance > 0) || distance >= contact) return noHit
 
   const nx = dx / distance
@@ -139,14 +139,14 @@ export function resolveBallCollision(
   copiedB.position.x += nx * (overlap / 2)
   copiedB.position.z += nz * (overlap / 2)
 
-  // Impulse along the normal for equal masses: only the closing speed counts.
+  // Impulse along the normal: only the closing speed counts.
   const relativeNormal = (a.velocity.x - b.velocity.x) * nx + (a.velocity.z - b.velocity.z) * nz
   if (relativeNormal > 0) {
-    const impulse = ((1 + restitution) * relativeNormal) / 2
-    copiedA.velocity.x -= impulse * nx
-    copiedA.velocity.z -= impulse * nz
-    copiedB.velocity.x += impulse * nx
-    copiedB.velocity.z += impulse * nz
+    const impulse = ((1 + restitution) * relativeNormal) / (1 / sizeAndMass.massA + 1 / sizeAndMass.massB)
+    copiedA.velocity.x -= impulse * nx / sizeAndMass.massA
+    copiedA.velocity.z -= impulse * nz / sizeAndMass.massA
+    copiedB.velocity.x += impulse * nx / sizeAndMass.massB
+    copiedB.velocity.z += impulse * nz / sizeAndMass.massB
   }
 
   return { hit: true, a: copiedA, b: copiedB }

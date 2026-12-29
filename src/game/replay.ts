@@ -136,6 +136,9 @@ function sanitizeState(raw: unknown): UndoState | null {
       finished: item.finished,
       sitOut: item.sitOut,
       moving: item.moving,
+      ...(whole(item.hits) ? { hits: item.hits } : {}),
+      ...(whole(item.size) && item.size >= 1 && item.size <= 7 ? { size: item.size } : {}),
+      ...(whole(item.weight) && item.weight >= 1 && item.weight <= 7 ? { weight: item.weight } : {}),
     })
   }
   const obstacles: UndoObstacleState[] = []

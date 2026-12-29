@@ -344,7 +344,11 @@
         "sacred": true,
         "collision": "solid"
       }
-    }
+    },
+    {"id": "starter-ridge", "type": "slope-zone", "label": "Opening ridge", "locked": false, "transform": {"x": 0.25, "y": 0, "z": 0.7, "rotationY": 0, "scale": 1}, "properties": {"radius": 15, "strength": 2.4}},
+    {"id": "starter-hollow", "type": "slope-zone", "label": "Opening hollow", "locked": false, "transform": {"x": 0.38, "y": 0, "z": 0.63, "rotationY": 0, "scale": 1}, "properties": {"radius": 14, "strength": -1.5}},
+    {"id": "starter-big-tree", "type": "big-tree", "label": "The Big Tree", "locked": false, "transform": {"x": 0.16, "y": 0, "z": 0.89, "rotationY": 0, "scale": 1}, "properties": {"fixed": true, "immovable": true, "collision": "solid", "wrestlingEvent": "auto"}},
+    {"id": "starter-yoga-tree", "type": "big-tree", "label": "Blackmetal Yoga Crew tree", "locked": false, "transform": {"x": 0.095, "y": 0, "z": 0.8, "rotationY": 0, "scale": 1}, "properties": {"fixed": true, "immovable": true, "collision": "solid", "wrestlingEvent": "yoga"}}
   ],
   "orderedGates": [
     "gate-3",

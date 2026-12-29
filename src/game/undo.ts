@@ -16,6 +16,9 @@ export type UndoBallState = {
   finished: boolean
   sitOut: number
   moving: boolean
+  hits?: number
+  size?: number
+  weight?: number
 }
 
 export type UndoObstacleState = {
@@ -38,6 +41,7 @@ export type UndoState = {
   piuha: number
   obstacles: UndoObstacleState[]
   event: string
+  bonusStrikes?: number
 }
 
 /** Conditions that block a take-back (shot moving, modal open, won, blocked). */
@@ -66,6 +70,7 @@ export function captureUndoState(state: UndoState): UndoState {
     piuha: state.piuha,
     obstacles: state.obstacles.map(obstacle => ({ ...obstacle })),
     event: state.event,
+    ...(state.bonusStrikes ? { bonusStrikes: state.bonusStrikes } : {}),
   }
 }
 

@@ -13,6 +13,7 @@ export const CONFIG = {
   },
   shot: {
     chargeSeconds: 1.6,
+    overchargeGraceSeconds: 0.25,
     minPower: 0.08,
     maxPower: 1,
     // Handle height (m) maps to launch angle.
@@ -20,7 +21,7 @@ export const CONFIG = {
     baseLaunchDeg: 4,
     launchPerMeter: 38,
     baseSpeed: 0.65,
-    speedPerPower: 8.35,
+    speedPerPower: 9.5,
     settleSpeed: 0.12,
     settleElapsed: 4,
     settleFastSpeed: 1.5,

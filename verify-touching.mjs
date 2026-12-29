@@ -94,6 +94,8 @@ const restart = async () => {
 const ballOf = (s, id) => s.party.players.find(p => p.playerId === id)
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
+// Keep unrelated random wrestling/overcharge outcomes out of these contact checks.
+await page.addInitScript(() => { Math.random = () => .99 })
 await page.goto(BASE, { waitUntil: 'networkidle' })
 await page.waitForFunction(() => !!window.__wembly, null, { timeout: 15000 })
 await startGame(page)
@@ -200,11 +202,15 @@ const setup = await page.evaluate(() => {
   const s = window.__wembly.debugState()
   const a = s.party.players.find(p => p.playerId === 'ukko')
   const b = s.party.players.find(p => p.playerId === 'garden-hippy')
-  const dx = b.x - a.x
-  const dz = b.z - a.z
+  // Place the pair on a clear lie, away from the starter's other balls.
+  const game = window.__wembly
+  game.balls.find(ball => ball.playerId === a.playerId).mesh.position.set(0, 0, 0)
+  game.balls.find(ball => ball.playerId === b.playerId).mesh.position.set(0, 0, .6)
+  const dx = 0
+  const dz = .6
   const d = Math.hypot(dx, dz) || 1
   const ok = window.__wembly.debugParty.kick('ukko', (dx / d) * 3.4, (dz / d) * 3.4)
-  return { ok, target: { x: b.x, z: b.z } }
+  return { ok, target: { x: dx, z: dz } }
 })
 check(setup.ok === true, 'kick hook launched the Ukko ball through the physics loop')
 const touched = await waitFor(s => dist(ballOf(s, 'garden-hippy'), setup.target) > 0.25, 15000)
@@ -232,7 +238,7 @@ check(JSON.stringify(state.touching.choices) === JSON.stringify(['Extra shot', '
 check((await status()) === 'BALLS TOUCHING', `status pill shows the rule (got ${await status()})`)
 let eventLine = await page.locator('#event').innerText()
 check(
-  eventLine.includes('BALLS TOUCHING') && eventLine.includes('Extra shot') && eventLine.includes('Newton cradle') && eventLine.includes('[1]') && eventLine.includes('[2]'),
+  eventLine.includes('Equal-gate hit') && eventLine.includes('Extra shot') && eventLine.includes('Knockoff') && eventLine.includes('[1]') && eventLine.includes('[2]'),
   `event line explains the choice (got "${eventLine}")`,
 )
 await page.screenshot({ path: `${SHOTS}/touching-prompt.png` })
@@ -255,7 +261,9 @@ check(state.turns === 0, 'resolving the prompt does not count as a shot')
 
 // --- 5. Newton's cradle, clean hit: the other ball is blasted ---------------
 state = await snap()
-check(await page.evaluate(() => window.__wembly.debugTouching.check()) === true, 'prompt raised again while the balls still touch')
+check(await page.evaluate(() => window.__wembly.debugTouching.check()) === false, 'same gate cannot award a second contact bonus')
+check(await page.evaluate(() => window.__wembly.debugTouching.arm('rest-api', 2) && window.__wembly.debugTouching.check()) === true, 'next gate reopens the contact bonus')
+state = await snap()
 const cleanTarget = ballOf(state, 'rest-api')
 const cleanShooter = ballOf(state, 'generic')
 const clean = await page.evaluate(() => window.__wembly.debugTouching.choose(1, { outcome: 0.01, medicine: 0.99 }))
@@ -284,7 +292,8 @@ await waitSettled(() => true, 5000)
 state = await restart()
 check(state !== null, 'restart for the foot-hit check')
 await page.evaluate(() => window.__wembly.debugTouching.arm('crazyjew666', 0))
-check(await page.evaluate(() => window.__wembly.debugTouching.check()) === true, 'prompt raised against CrazyJew666 at equal gates (0)')
+check(await page.evaluate(() => window.__wembly.debugTouching.check()) === false, 'no contact bonus before the first gate')
+check(await page.evaluate(() => window.__wembly.debugTouching.arm('crazyjew666', 1) && window.__wembly.debugTouching.check()) === true, 'contact bonus available after gate 1')
 const otherBefore = ballOf(await snap(), 'crazyjew666')
 await page.evaluate(() => {
   window.__wembly.eventLog.length = 0

@@ -41,9 +41,12 @@ describe('fixture — deterministic Test Play course', () => {
     expect(Math.hypot(start.x - treeWorld.x, start.z - treeWorld.z)).toBeLessThan(WRESTLING.proximity)
   })
 
-  it('keeps the bundled course free of the fixture tree (opt-in only)', () => {
+  it('puts a separate event landmark within reach of the bundled course tee', () => {
     const bundled = loadCourse(courseJson)
-    expect(bundled.objects.some(o => o.type === 'big-tree')).toBe(false)
+    const landmark = bundled.objects.find(o => o.type === 'big-tree')!
+    expect(landmark.id).not.toBe(tree.id)
+    expect(landmark.properties.wrestlingEvent).toBe('auto')
+    expect(nearBigTree(toWorld(START_NORM.x, START_NORM.z, bundled), toWorld(landmark.transform.x, landmark.transform.z, bundled))).toBe(true)
   })
 
   it('has both wrestlers on the roster and four eligible others', () => {

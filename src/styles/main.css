@@ -375,3 +375,13 @@ button.link.danger { color: var(--coral); }
   .account-btn { width: auto; padding: 6px 9px; font-size: 9px; }
   .sync-pill { display: none; }
 }
+
+.side-menu:not([open]), #park-event-status:empty { display: none; }
+.side-menu { color: inherit; margin: auto; pointer-events: auto; }
+.side-menu::backdrop { background: rgb(0 0 0 / 65%); }
+.side-menu a { color: var(--yellow); }
+.side-menu li { margin-block: .4em; }
+
+#mallet-risk { color: #ffad8d; font-weight: 700; margin-block: 4px; }
+#mallet-risk:empty { display: none; }
+#power-fill.overcharged { background: #fa805e; }

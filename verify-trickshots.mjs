@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+const base = process.env.KROKKU_URL ?? 'http://127.0.0.1:5173/'
+const browser = await chromium.launch({ channel: 'chrome' })
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 950 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(base)
+  await page.locator('#menu-party').click()
+  await page.locator('#menu-sidegames').click()
+  await page.locator('#start-tuesday').click()
+  const handoff = async () => { if (await page.locator('#handoff-start').isVisible()) await page.locator('#handoff-start').click() }
+  await handoff()
+  await page.waitForFunction(() => window.__wembly?.debugState().party.size === 2)
+  const first = await page.evaluate(() => window.__wembly.debugState().activePlayerId)
+  // Place test balls/gate on a clear lie; all strikes and decisions below use actual controls.
+  const setup = async (mode) => page.evaluate(async mode => {
+    const { groundY } = await import('/src/game/world.ts')
+    const game = window.__wembly
+    const a = game.activeBall
+    const b = game.balls.find(ball => ball.playing && ball !== a)
+    const place = (ball, x, z) => ball.mesh.position.set(x, groundY(x, z, game.course) + 0.22, z)
+    game.angle = 0
+    game.handleHeight = .05
+    Math.random = () => .99
+    place(a, 0, 0)
+    place(b, 7, 0)
+    if (mode === 'gate') game.gates[a.cleared].center.set(0, 0, .8)
+    else for (const gate of game.gates) if (gate.center.x === 0 && gate.center.z === .8) gate.center.set(19, 0, 19)
+    if (mode === 'contact' || mode === 'unequal') {
+      b.cleared = mode === 'contact' ? a.cleared : Math.max(0, a.cleared - 1)
+      place(b, 0, .85)
+    }
+  }, mode)
+  await setup('contact')
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.waitForFunction(first => window.__wembly.debugState().activePlayerId !== first, first)
+  assert.equal(await page.locator('#contact-actions').isVisible(), false, 'no contact bonus before gate 1')
+  await handoff()
+  await page.locator('#restart').click()
+  await handoff()
+  await setup('gate')
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.waitForFunction(() => document.getElementById('event').textContent.includes('Gate bonus'))
+  assert.equal(await page.evaluate(() => window.__wembly.debugState().activePlayerId), first)
+  assert.match(await page.locator('#tuesday-leaders').innerText(), /CARDBOARD CROWN.*THIRD EYE/)
+  await setup('contact')
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.locator('#contact-extra').waitFor()
+  await page.locator('#contact-extra').click()
+  assert.equal(await page.evaluate(() => window.__wembly.debugState().activePlayerId), first)
+  await setup('contact')
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.waitForFunction(first => window.__wembly.debugState().activePlayerId !== first, first)
+  assert.equal(await page.locator('#contact-actions').isVisible(), false, 'same gate cannot award a second contact bonus')
+  await handoff()
+  await setup('clear')
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.waitForFunction(first => window.__wembly.debugState().activePlayerId === first, first)
+  await handoff()
+  await setup('gate')
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.waitForFunction(() => document.getElementById('event').textContent.includes('Gate bonus'))
+  await setup('contact')
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.locator('#contact-knockoff').click()
+  await page.waitForFunction(() => document.getElementById('event').textContent.includes('own foot'))
+  await page.waitForFunction(() => !window.__wembly.shotInMotion)
+  await page.waitForFunction(first => window.__wembly.debugState().activePlayerId !== first, first)
+  await handoff()
+  const before = await page.evaluate(() => window.__wembly.debugState().party.players.map(p => ({id:p.playerId,x:p.x,z:p.z})))
+  await page.locator('#drop-ball').click()
+  const after = await page.evaluate(() => window.__wembly.debugState().party.players)
+  assert.equal(after[1].sitOut, 0)
+  assert.notDeepEqual([before[1].x,before[1].z], [after[1].x,after[1].z])
+  assert.match(await page.locator('#event').innerText(), /one penalty stroke/)
+  await setup('unequal')
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.waitForFunction(() => window.__wembly.tuesdayStrikes.length === 7 && !window.__wembly.shotInMotion)
+  assert.equal(await page.locator('#contact-actions').isVisible(), false)
+  assert.equal(await page.evaluate(() => window.__wembly.debugState().party.players[1].sitOut), 0)
+  assert.deepEqual(errors, [])
+  console.log('Chrome: Tuesday menu, live gate bonus, equal-gate contact choices, foot hit, drop/sit-out, unequal gate rejection, and leader markers passed')
+} finally { await browser.close() }

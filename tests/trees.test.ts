@@ -106,7 +106,7 @@ describe('B3 — serialization round-trips', () => {
     const reimported = importCourse(state, exportCourse(state))
     expect(reimported.doc).toEqual(state.doc)
     for (const type of TREES) {
-      const placed = reimported.doc.objects.find(o => o.type === type)
+      const placed = reimported.doc.objects.slice(-TREES.length).find(o => o.type === type)
       expect(placed).toBeTruthy()
       expect(placed!.properties).toEqual({ ...OBJECT_SPECS[type].defaults })
       expect(placed!.label).toBeTruthy()
@@ -143,11 +143,11 @@ describe('B3 — serialization round-trips', () => {
     let state = createEditor(loadCourse(courseJson))
     state = addObject(state, 'big-tree', 30, 30)
     const id = state.doc.objects[state.doc.objects.length - 1].id
-    expect(state.doc.objects.some(o => o.type === 'big-tree')).toBe(true)
+    expect(state.doc.objects.some(o => o.id === id && o.type === 'big-tree')).toBe(true)
     state = deleteObject(state, id)
-    expect(state.doc.objects.some(o => o.type === 'big-tree')).toBe(false)
+    expect(state.doc.objects.some(o => o.id === id)).toBe(false)
     const round = importCourse(state, exportCourse(state))
-    expect(round.doc.objects.some(o => o.type === 'big-tree')).toBe(false)
+    expect(round.doc.objects.some(o => o.id === id)).toBe(false)
   })
 
   it('keeps the bundled course gates intact after registry changes', () => {

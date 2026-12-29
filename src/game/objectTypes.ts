@@ -138,7 +138,7 @@ export const OBJECT_SPECS: Record<CourseObjectType, ObjectSpec> = {
   },
   'big-tree': {
     label: n => `Big tree ${n}`,
-    hint: 'immovable — broad radius',
+    hint: 'park event landmark; choose its event in the inspector',
     radius: 2.4,
     movable: false,
     sacred: false,
