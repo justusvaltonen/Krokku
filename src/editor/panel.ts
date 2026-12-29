@@ -8,6 +8,7 @@
  */
 
 import type { CourseObjectType } from '../game/world'
+import { COURSE_EVENTS } from '../game/parkEvents'
 import { OBJECT_SPECS, PALETTE as REGISTRY_PALETTE } from '../game/objectTypes'
 import type { EditorState, EditorCameraMode } from './model'
 import { validateRoute } from './validateRoute'
@@ -310,6 +311,12 @@ export class EditorPanel {
           <input type="number" step="0.1" min="0.3" max="3" data-op="scale" value="${round(object.transform.scale)}" ${object.locked ? 'disabled' : ''} />
         </label>
       </div>
+      ${object.type === 'big-tree' ? `<label class="ed-field"><span>COURSE EVENT</span>
+        <select data-op="wrestling-event" ${object.locked ? 'disabled' : ''}>
+          ${COURSE_EVENTS.map(([value, label]) =>
+            `<option value="${value}" ${(object.properties.wrestlingEvent ?? 'auto') === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select></label>
+        <div class="ed-note">Goose and yoga events trigger once per game when a shot settles within 7 m. The first wrestling tree uses the usual random roll.</div>` : ''}
       ${
         fields.length
           ? `<div class="ed-label">PROPERTIES</div>
@@ -650,6 +657,12 @@ export class EditorPanel {
     const mutate = (fn: (s: EditorState) => EditorState): void => this.host.apply(fn)
 
     switch (op) {
+      case 'wrestling-event':
+        if (id && state.doc.objects.some(o => o.id === id && o.type === 'big-tree' && !o.locked) &&
+          COURSE_EVENTS.some(([key]) => key === value)) {
+          mutate(s => updateProperties(s, id, { wrestlingEvent: value }))
+        }
+        break
       case 'label':
         if (id) mutate(s => updateLabel(s, id, String(value)))
         break

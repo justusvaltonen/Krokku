@@ -41,7 +41,7 @@ export function setUi(): void {
           <p><kbd data-key="style">H</kbd> cycle hitting style — pose + bounded physics</p>
           <p><kbd>K</kbd> stage camera on/off during the Big Tree event</p>
           <p><kbd>1 2 3</kbd> pick a wrestling finisher at round end</p>
-          <p><kbd>1</kbd> extra shot · <kbd>2</kbd> Newton cradle when balls touch</p>
+          <p>Pass a gate for a bonus strike. Equal-gate hits after gate 1: <kbd>1</kbd> extra shot or <kbd>2</kbd> Knockoff (once per player per gate).</p>
           <p><kbd data-key="party">P</kbd> party size 1–6 players (starts a fresh round)</p>
           <p><kbd data-key="undo">U</kbd> undo the last shot · <kbd>B</kbd> replay the last shot</p>
           <div class="keys-touch">
@@ -67,8 +67,26 @@ export function setUi(): void {
           <div><span>WOBBLE</span><strong id="wobble">Tipsy · 28%</strong></div>
         </div>
         <div class="meter-row"><span>POWER</span><div class="meter"><i id="power-fill"></i></div></div>
+        <p id="mallet-risk"></p>
+        <details id="ball-kit">
+          <summary>Starting ball</summary>
+          <label>Size <select id="ball-size"><option>2</option><option selected>3</option><option>4</option></select></label>
+          <label>Weight <select id="ball-weight"><option>2</option><option selected>3</option><option>4</option></select></label>
+          <p>Choose before your first strike. Lava is out of play.</p>
+        </details>
+        <details>
+          <summary id="mallet-workshop-toggle">Mallet workshop</summary>
+          <label>Mallet <select id="mallet-select">
+            <option value="default">Default</option><option value="special">Special (+18% speed)</option><option value="tuned">Carpenter-tuned (+10% speed)</option>
+          </select></label>
+          <button type="button" id="mallet-repair">REPAIR &amp; TUNE</button>
+          <div id="mallet-status" role="status"></div>
+          <p>Release after charging. Holding at full power too long risks a break. Breaking your own mallet gives a 1-in-6.5 chance to unlock Carpenter.</p>
+        </details>
         <div class="meter-row"><span>TAMPER</span><div class="meter"><i id="tamper-fill"></i></div><b id="tamper-count">x0</b></div>
         <div class="telemetry-actions">
+          <button id="drop-ball" type="button" title="Relocate to a clear lie for one penalty stroke">DROP BALL</button>
+          <button id="open-luckshot" type="button" aria-pressed="false">LUCKSHOT</button>
           <button id="open-tutorial" type="button">HOW TO PLAY</button>
           <button id="sound-toggle" type="button" aria-pressed="true">SOUND: ON</button>
           <button id="undo-shot" type="button" title="Undo the last shot (U)" aria-label="Undo the last shot" disabled>UNDO — U</button>
@@ -92,6 +110,16 @@ export function setUi(): void {
           </span>
         </div>
         <div class="event" id="event">Wembly is ready.</div>
+        <div class="event" id="park-event-status" role="status"></div>
+        <div id="contact-actions" class="hidden" aria-label="Equal-gate hit options">
+          <button id="contact-extra" type="button">EXTRA SHOT</button>
+          <button id="contact-knockoff" type="button" title="65% chance to hit your own foot">KNOCKOFF</button>
+        </div>
+        <div id="tuesday-board" class="hidden" aria-label="Trickshots Tuesday leaderboard">
+          <div class="card-label" id="strike-board-title">STRIKE LEADERBOARD</div>
+          <div id="tuesday-last" role="status"></div><div id="tuesday-leaders"></div>
+          <details><summary>Strike history &amp; scoring</summary><p>Gate +10 · equal-gate hit +6 · successful Luckshot +3 · 1 per 3 m, up to 5.</p><ol id="strike-history"></ol></details>
+        </div>
       </section>
     </main>
     <section class="touch-controls" aria-label="Touch shot controls">
@@ -116,9 +144,30 @@ export function setUi(): void {
           <button id="menu-highlights" type="button">HIGHLIGHTS</button>
           <button id="menu-how" type="button">HOW TO PLAY</button>
           <button id="menu-editor" type="button">LEVEL EDITOR</button>
+          <button id="menu-kiwa" type="button" aria-haspopup="dialog">KIWA</button>
+          <button id="menu-sidegames" type="button" aria-haspopup="dialog">SIDEGAMES</button>
         </div>
       </div>
     </div>
+    <dialog id="kiwa" class="menu-card side-menu" aria-labelledby="kiwa-title">
+      <h2 id="kiwa-title">KIWA</h2>
+      <p id="kiwa-stock"></p>
+      <form method="dialog"><button type="submit">BACK</button></form>
+    </dialog>
+    <dialog id="sidegames" class="menu-card side-menu" aria-labelledby="sidegames-title">
+      <h2 id="sidegames-title">SIDEGAMES</h2>
+      <p><a href="${import.meta.env.BASE_URL}wrestling-spectacle.html">Play Smack and Wrestling</a></p>
+      <p><button id="start-tuesday" type="button">PLAY TRICKSHOTS TUESDAY</button></p>
+      <p>On the schedule — not playable yet:</p>
+      <ul>
+        <li><b>Wednesday:</b> FLY.</li>
+        <li><b>Thursday:</b> Lauttaverse — race via lightning rods; bonus for most speed tokens.</li>
+        <li><b>Friday:</b> Fighters and Fifties — cats vs dogs. MMA-Mike accepts challenges; Chessman counters with chess. Neither plays the other's game.</li>
+        <li><b>Saturday:</b> Elton WASP reports: three couples, contradictory witnesses, and double in-game wagers.</li>
+        <li><b>Winter:</b> Indoor practice.</li>
+      </ul>
+      <form method="dialog"><button type="submit">BACK</button></form>
+    </dialog>
     <div id="wrestling" class="wrestling hidden" role="status" aria-live="polite">
       <div class="wrestling-head">WRESTLING AT THE BIG TREE</div>
       <div id="wrestling-variant"></div>

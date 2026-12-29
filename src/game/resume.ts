@@ -17,6 +17,8 @@ export type SoloRunBall = {
   cleared: number
   finished: boolean
   sitOut: number
+  size?: number
+  weight?: number
 }
 
 export type SoloRunObstacle = {
@@ -69,6 +71,7 @@ export function isResumable(run: unknown): run is SoloRun {
   if (!isNum(b.cleared) || !Number.isInteger(b.cleared) || b.cleared < 0) return false
   if (typeof b.finished !== 'boolean' || b.finished) return false
   if (!isNum(b.sitOut) || b.sitOut < 0) return false
+  for (const stat of [b.size, b.weight]) if (stat !== undefined && (!isNum(stat) || !Number.isInteger(stat) || stat < 1 || stat > 7)) return false
   if (!Array.isArray(r.obstacles)) return false
   for (const o of r.obstacles) {
     if (!o || typeof o !== 'object') return false

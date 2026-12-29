@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { breakMallet, MALLET_STATS, malletAvailable, malletBreakRisk, readMalletKit, repairMallet, saveMalletKit, type MalletKit } from './mallets'
+import { trickshotPoints, trickshotStandings, type Strike } from './trickshots'
+import { gooseGrass, parkEventScenery, type ParkEvent } from './parkEvents'
 import { GameLoop } from '../engine/loop'
 import { CameraRig } from '../engine/camera'
 import {
@@ -182,6 +185,10 @@ type RuntimeObstacle = {
 /** One player's ball on the course (hot-seat party: one ball per roster player). */
 type RuntimeBall = {
   playerId: string
+  hits: number
+  size: number
+  weight: number
+  eliminated: boolean
   mesh: THREE.Mesh
   velocity: THREE.Vector3
   /** True when this player is in the current party (party size 1..roster size). */
@@ -232,6 +239,10 @@ export class WemblyGame {
   private readonly obstacles: RuntimeObstacle[] = []
   /** Immovable big-tree landmark used by the wrestling event (B8). */
   private bigTree: RuntimeObstacle | null = null
+  private wrestlingVariant: WrestlingVariant | null = null
+  private readonly parkEvents = new Map<string, { kind: ParkEvent; x: number; z: number; fired?: boolean; scenery?: THREE.Group }>()
+  private readonly parkStatus = $('park-event-status')
+  private grassBeforeGeese: GrassLevel | null = null
   private readonly start = new THREE.Vector3()
   private readonly finish = new THREE.Vector3()
 
@@ -331,6 +342,25 @@ export class WemblyGame {
   private handleHeight = 0.2
   private power = 0
   private chargeSource: 'keyboard' | 'canvas' | 'button' | null = null
+  private chargeHeld = 0
+  private readonly kits = new Map<string, MalletKit>()
+  private readonly malletSelect = $<HTMLSelectElement>('mallet-select')
+  private readonly malletRepair = $<HTMLButtonElement>('mallet-repair')
+  private readonly malletStatus = $('mallet-status')
+  private readonly malletRisk = $('mallet-risk')
+  private kitFor(playerId: string): MalletKit {
+    let kit = this.kits.get(playerId)
+    if (!kit) {
+      kit = readMalletKit(playerId)
+      this.kits.set(playerId, kit)
+    }
+    return kit
+  }
+
+  private setKit(playerId: string, kit: MalletKit): void {
+    this.kits.set(playerId, kit)
+    saveMalletKit(playerId, kit)
+  }
   private get charging(): boolean { return this.chargeSource !== null }
   private shotInMotion = false
   private striking = false
@@ -348,6 +378,7 @@ export class WemblyGame {
   private wobbleMode: WobbleMode = 'Tipsy'
   private wobble = wobbleBase.Tipsy
   private skillshotArmed = false
+  private readonly luckshotBtn = $<HTMLButtonElement>('open-luckshot')
   private readonly rig = new CameraRig()
   private nextMarker!: { group: THREE.Group; cone: THREE.Mesh; label: THREE.Sprite }
   private defaultCamDistance = 40
@@ -359,6 +390,16 @@ export class WemblyGame {
   private winnerId: string | null = null
   /** What is being resolved: a normal shot or a Newton's cradle action. */
   private strokeKind: 'shot' | 'cradle' = 'shot'
+  private strokeStart: { gates: number; x: number; z: number; luck: boolean } | null = null
+  private equalContact: { partnerId: string; gates: number } | null = null
+  private readonly spentContactGates = new Map<string, number>()
+  private bonusStrikes = 0
+  private consorta: number[] | null = null
+  private lavaLosses: string[] = []
+  private tuesday = false
+  private readonly tuesdayStrikes: Strike[] = []
+  private readonly tuesdayWins = new Map<string, number>()
+  private strikeBoardSig = ''
   /** Pending Balls Touching choice (set when a shot settles touching an equal-gates ball). */
   private touchingChoice: { shooterId: string; partnerId: string; gates: number } | null = null
 
@@ -505,6 +546,17 @@ export class WemblyGame {
 
   private setupLevel(): void {
     const { course } = this
+    const island = new THREE.Shape()
+    const w = course.bounds.width / 2, d = course.bounds.depth / 2
+    island.moveTo(-195, -195); island.lineTo(195, -195); island.lineTo(195, 195); island.lineTo(-195, 195); island.closePath()
+    const hole = new THREE.Path()
+    hole.moveTo(-w, -d); hole.lineTo(-w, d); hole.lineTo(w, d); hole.lineTo(w, -d); hole.closePath()
+    island.holes.push(hole)
+    const ring = new THREE.Mesh(new THREE.ShapeGeometry(island), new THREE.MeshBasicMaterial({ color: 0xe74910 }))
+    ring.name = 'island-lava'
+    ring.rotation.x = -Math.PI / 2
+    ring.position.y = -0.15
+    this.scene.add(ring)
     createGround(this.scene, course)
 
     const startWorld = toWorld(START_NORM.x, START_NORM.z, course)
@@ -548,7 +600,16 @@ export class WemblyGame {
             : null,
       })
     }
-    this.bigTree = this.obstacles.find(o => o.kind === 'big-tree') ?? null
+    for (const obj of course.objects) {
+      const kind = obj.properties.wrestlingEvent
+      if (obj.type === 'big-tree' && (kind === 'geese' || kind === 'yoga')) {
+        this.parkEvents.set(obj.id, { kind, ...toWorld(obj.transform.x, obj.transform.z, course) })
+      }
+    }
+    const eventTree = course.objects.find(o => o.type === 'big-tree' && o.properties.wrestlingEvent !== 'off' && !this.parkEvents.has(o.id))
+    this.bigTree = this.obstacles.find(o => o.id === eventTree?.id) ?? null
+    const event = eventTree?.properties.wrestlingEvent
+    this.wrestlingVariant = event === 'players' || event === 'watering' ? event : null
     this.setupWrestlingStage()
 
     // Hot-seat party: every roster player gets an actor on the bench and a
@@ -617,6 +678,7 @@ export class WemblyGame {
       mesh.visible = playing
       this.balls.push({
         playerId: player.id,
+        hits: 0, size: 3, weight: 3, eliminated: false,
         mesh,
         velocity: new THREE.Vector3(),
         playing,
@@ -626,6 +688,16 @@ export class WemblyGame {
         moving: false,
       })
     }
+  }
+
+  private ballRadius(ball: RuntimeBall): number {
+    return CONFIG.player.ballRadius * (.7 + ball.size * .1)
+  }
+
+  private syncBallSize(ball: RuntimeBall): void {
+    ball.mesh.scale.setScalar(this.ballRadius(ball) / CONFIG.player.ballRadius)
+    const p = ball.mesh.position
+    p.y = groundY(p.x, p.z, this.course) + this.ballRadius(ball)
   }
 
   private playerName(playerId: string): string {
@@ -982,9 +1054,8 @@ export class WemblyGame {
     /** End the game through the real finish path (win-state tests). */
     finish: (): boolean => {
       if (this.shotInMotion || this.striking || this.won || this.touchingChoice) return false
-      this.undoSnapshot = null
-      this.lastReplay = null
       this.finishBall(this.activeBall)
+      this.advanceFinishedTurn()
       return true
     },
   }
@@ -999,6 +1070,7 @@ export class WemblyGame {
         x: ball.mesh.position.x,
         y: ball.mesh.position.y,
         z: ball.mesh.position.z,
+        hits: ball.hits, size: ball.size, weight: ball.weight,
         vx: ball.velocity.x,
         vy: ball.velocity.y,
         vz: ball.velocity.z,
@@ -1023,6 +1095,7 @@ export class WemblyGame {
         moved: obstacle.moved,
       })),
       event: this.eventEl.textContent ?? '',
+      bonusStrikes: this.bonusStrikes,
     }
   }
 
@@ -1053,6 +1126,10 @@ export class WemblyGame {
       ball.cleared = saved.cleared
       ball.finished = saved.finished
       ball.sitOut = saved.sitOut
+      ball.hits = saved.hits ?? snapshot.turns
+      ball.size = saved.size ?? 3
+      ball.weight = saved.weight ?? 3
+      ball.mesh.scale.setScalar(this.ballRadius(ball) / CONFIG.player.ballRadius)
       ball.moving = false
     }
     for (const saved of snapshot.obstacles) {
@@ -1067,6 +1144,8 @@ export class WemblyGame {
     this.wobble = snapshot.wobble
     this.tamper = snapshot.tamper
     this.round = snapshot.round
+    this.bonusStrikes = snapshot.bonusStrikes ?? 0
+    while (this.tuesdayStrikes.length && this.tuesdayStrikes[this.tuesdayStrikes.length - 1].round >= snapshot.round) this.tuesdayStrikes.pop()
     this.piuha = snapshot.piuha
     this.shotInMotion = false
     this.striking = false
@@ -1130,6 +1209,8 @@ export class WemblyGame {
     this.applySnapshot(snapshot, false)
     this.undoSnapshot = snapshot
     this.lastReplay = cloneReplay(replay)
+    this.beginStrokeRecord(/Luckshot (?:SUCCESS|CRITICAL HIT)/.test(replay.note))
+    this.activeBall.hits += 1
     this.turns += 1
     this.wobble = replay.wobble
     this.tamper = 0
@@ -1262,7 +1343,7 @@ export class WemblyGame {
         z: ball.mesh.position.z,
         cleared: ball.cleared,
         finished: ball.finished,
-        sitOut: ball.sitOut,
+        sitOut: ball.sitOut, size: ball.size, weight: ball.weight,
       },
       obstacles: this.obstacles.map(obstacle => ({
         id: obstacle.id,
@@ -1276,6 +1357,7 @@ export class WemblyGame {
 
   /** Save the solo run after a settled shot; clear it in party or after a win. */
   private persistSoloRun(): void {
+    if (this.tuesday) return
     if (this.partySize !== 1 || this.won || this.turns < 1) {
       clearSoloRun()
       return
@@ -1294,7 +1376,7 @@ export class WemblyGame {
   private syncContinueButton(): void {
     if (!this.continueBtn) return
     const run = this.savedRun
-    if (!run || this.partySize !== 1) {
+    if (this.tuesday || !run || this.partySize !== 1) {
       this.continueBtn.classList.add('hidden')
       return
     }
@@ -1304,7 +1386,7 @@ export class WemblyGame {
 
   private discardSavedRun(): void {
     this.savedRun = null
-    clearSoloRun()
+    if (!this.tuesday) clearSoloRun()
     this.syncContinueButton()
   }
 
@@ -1332,6 +1414,10 @@ export class WemblyGame {
       obstacle.moved = saved.moved
     }
     this.turns = Math.max(0, Math.floor(run.turns))
+    ball.hits = this.turns
+    ball.size = run.ball.size ?? 3
+    ball.weight = run.ball.weight ?? 3
+    this.syncBallSize(ball)
     this.round = Math.max(1, Math.floor(run.round))
     this.piuha = Math.max(0, Math.floor(run.piuha))
     this.pendingPiuha = 0
@@ -1491,33 +1577,85 @@ export class WemblyGame {
     return true
   }
 
-  /** After each settled stroke: the round ticks, then the touch rule or turn rotation. */
+  private beginStrokeRecord(luck: boolean): void {
+    const { x, z } = this.activeBall.mesh.position
+    this.strokeStart = { gates: this.activeBall.cleared, x, z, luck }
+    this.equalContact = null
+  }
+
+  private recordStrike(round: number): void {
+    const start = this.strokeStart
+    this.strokeStart = null
+    if (!start) return
+    const gates = Math.max(0, this.activeBall.cleared - start.gates)
+    this.bonusStrikes += gates
+    const { x, z } = this.activeBall.mesh.position
+    const points = trickshotPoints(gates, this.equalContact !== null, start.luck, Math.hypot(x - start.x, z - start.z))
+    this.tuesdayStrikes.push({ round, playerId: this.activeBall.playerId, points })
+  }
+
+  /** After each settled stroke: the round ticks, then contact or turn rotation. */
   private onShotSettled(): void {
+    this.recordStrike(this.round)
     this.round += 1
+    if (this.strokeKind === 'shot') {
+      const notices: string[] = []
+      for (const event of this.parkEvents.values()) {
+        if (event.fired || !nearBigTree(this.activeBall.mesh.position, event)) continue
+        event.fired = true
+        event.scenery ??= parkEventScenery(event.kind, this.course, event.x, event.z)
+        this.scene.add(event.scenery)
+        this.undoSnapshot = null
+        this.lastReplay = null
+        if (event.kind === 'geese') {
+          this.grassBeforeGeese ??= this.grass
+          this.grass = gooseGrass(this.grass)
+          notices.push('Goose Invasion! Goose-shit everywhere. Grass: 0 (marble-smooth). Players are irritated.')
+        } else {
+          notices.push('Blackmetal Yoga Crew: corpse-paint salutations. Hold the pose.')
+        }
+      }
+      if (notices.length) this.parkStatus.textContent = notices.join(' ')
+    }
     if (this.wrestling && !this.wrestling.ended) {
       this.wrestling = advanceRound(this.wrestling, this.round)
       this.afterWrestlingRound()
     } else if (this.bigTree && this.strokeKind === 'shot') {
       const near = nearBigTree(this.activeBall.mesh.position, this.bigTree.mesh.position)
       if (wrestlingTriggers(near, Math.random())) {
-        const variant: WrestlingVariant = isWrestler(this.identity.playerId) ? 'players' : 'watering'
+        const variant = this.wrestlingVariant ?? (isWrestler(this.identity.playerId) ? 'players' : 'watering')
         this.triggerWrestling(variant)
       }
     }
-    // Balls Touching: a real shot that stops touching an equal-gates ball holds
-    // the turn until the shooter picks an extra shot or the Newton's cradle.
-    if (this.strokeKind === 'shot' && !this.won && this.checkTouching()) return
-    this.endTurn()
+    if (!this.consorta && this.strokeKind === 'shot' && this.equalContact && !this.balls.find(ball => ball.playerId === this.equalContact?.partnerId)?.eliminated && !this.won && !this.isPlayBlocked()) {
+      this.touchingChoice = { shooterId: this.activeBall.playerId, ...this.equalContact }
+      this.event(this.touchingPrompt())
+      this.updateHud()
+      this.persistSoloRun()
+      return
+    }
+    this.strokeKind = 'shot'
+    if (this.bonusStrikes > 0 && !this.isPlayBlocked()) {
+      this.bonusStrikes -= 1
+      this.event('Gate bonus — take another strike.')
+      this.updateHud()
+    } else {
+      this.endTurn()
+    }
     this.persistSoloRun()
     // Remember the settled state so a later replay checks the live state first (F11).
     if (this.lastReplay && this.strokeKind === 'shot') this.lastReplay.expected = captureUndoState(this.liveUndoState())
   }
 
   /** True (and prompts) when the active ball may invoke the Balls Touching rule. */
+  private canEarnContactBonus(shooterId: string, gates: number): boolean {
+    return gates > (this.spentContactGates.get(shooterId) ?? 0)
+  }
+
   private checkTouching(): boolean {
     if (this.touchingChoice) return true
     const shooter = this.activeBall
-    if (!shooter) return false
+    if (!shooter || !this.canEarnContactBonus(shooter.playerId, shooter.cleared)) return false
     const partner = touchingPartner(
       {
         playerId: shooter.playerId,
@@ -1543,8 +1681,7 @@ export class WemblyGame {
   private touchingPrompt(): string {
     const t = this.touchingChoice
     if (!t) return ''
-    const gates = `${t.gates} gate${t.gates === 1 ? '' : 's'}`
-    return `${TOUCHING.ruleName} — ${this.playerName(t.shooterId)} and ${this.playerName(t.partnerId)} both passed ${gates}. [1] ${TOUCHING_CHOICES[0]} · [2] ${TOUCHING_CHOICES[1]}`
+    return `Equal-gate hit: ${this.playerName(t.shooterId)} hit ${this.playerName(t.partnerId)}. [1] Extra shot · [2] Knockoff (65% foot-hit risk)`
   }
 
   /**
@@ -1559,7 +1696,8 @@ export class WemblyGame {
     if (!pick) return false
     const shooter = this.balls.find(ball => ball.playerId === choice.shooterId)
     const other = this.balls.find(ball => ball.playerId === choice.partnerId)
-    if (!shooter || !other) return false
+    if (!shooter || !other || !this.canEarnContactBonus(choice.shooterId, choice.gates)) return false
+    this.spentContactGates.set(choice.shooterId, choice.gates)
     this.touchingChoice = null
     this.undoSnapshot = null
     this.lastReplay = null
@@ -1568,11 +1706,11 @@ export class WemblyGame {
       this.updateHud()
       return true
     }
-    const radius = CONFIG.player.ballRadius
+    const radius = this.ballRadius(shooter)
     const sp = shooter.mesh.position
     const op = other.mesh.position
     const fallback = { x: Math.sin(this.angle), z: Math.cos(this.angle) }
-    const snapped = snapPositionToTouch({ x: sp.x, z: sp.z }, { x: op.x, z: op.z }, radius, fallback)
+    const snapped = snapPositionToTouch({ x: sp.x, z: sp.z }, { x: op.x, z: op.z }, (radius + this.ballRadius(other)) / 2, fallback)
     sp.x = snapped.position.x
     sp.z = snapped.position.z
     sp.y = groundY(sp.x, sp.z, this.course) + radius
@@ -1612,9 +1750,24 @@ export class WemblyGame {
   /** Pass the turn to the next player (skips finished, DQ and medicating players). */
   private endTurn(): void {
     this.strokeKind = 'shot'
+    this.bonusStrikes = 0
+    if (this.consorta) {
+      let next: number | undefined
+      while ((next = this.consorta.shift()) !== undefined) {
+        const ball = this.balls[next]
+        if (ball.finished || ball.eliminated) continue
+        if (ball.sitOut > 0) { ball.sitOut--; continue }
+        this.applyActivePlayer(next)
+        this.showHandoff(ball.playerId)
+        this.event(`Consorta — ${this.playerName(ball.playerId)} gets a final turn.`)
+        return
+      }
+      this.completeMatch(this.balls.filter(ball => ball.playing && ball.finished && !ball.eliminated))
+      return
+    }
     const w = this.wrestling && !this.wrestling.ended ? this.wrestling : null
     const result = nextTurn(
-      this.balls.slice(0, this.partySize).map(ball => ({ id: ball.playerId, finished: ball.finished, sitOut: ball.sitOut })),
+      this.balls.slice(0, this.partySize).map(ball => ({ id: ball.playerId, finished: ball.finished || ball.eliminated, sitOut: ball.sitOut })),
       this.activeIndex,
       w ? w.disqualified : [],
     )
@@ -1855,6 +2008,7 @@ export class WemblyGame {
   private beginCharge(source: NonNullable<WemblyGame['chargeSource']>, releaseHint: string): boolean {
     if (this.shotInputCovered() || this.shotInMotion || this.won || this.charging || this.striking || this.refuseBlockedShot()) return false
     this.chargeSource = source
+    this.chargeHeld = 0
     this.power = 0
     this.event(`Charging… ${releaseHint}`)
     return true
@@ -1862,11 +2016,13 @@ export class WemblyGame {
 
   private cancelCharge(): void {
     this.chargeSource = null
+    this.chargeHeld = 0
     this.power = 0
   }
 
   private addInput(): void {
     window.addEventListener('keydown', event => {
+      if (event.target === this.malletSelect || event.target === this.malletRepair || (event.target instanceof HTMLElement && (event.target.id === 'mallet-workshop-toggle' || !!event.target.closest('#ball-kit')))) return
       // The key panel captures one key press to rebind the chosen action.
       if (this.captureAction) {
         event.preventDefault()
@@ -1935,7 +2091,7 @@ export class WemblyGame {
       if (act === 'vectors' && !event.repeat) this.toggleVectors()
       if (event.code === 'KeyZ') this.cycleWobble()
       if (event.code === 'KeyG') this.cycleGrass()
-      if (act === 'luckshot' && !this.shotInMotion && !this.striking && !this.handoff) this.openLuckshot()
+      if (act === 'luckshot') this.openLuckshot()
       if (event.code === 'KeyR') this.restart()
       if (act === 'strike') {
         // The strike key only closes the pass-the-device prompt; it must not charge a shot.
@@ -2046,9 +2202,43 @@ export class WemblyGame {
     this.renderer.domElement.addEventListener('pointerup', endDrag)
     this.renderer.domElement.addEventListener('pointercancel', endDrag)
 
+    this.luckshotBtn.addEventListener('click', () => this.openLuckshot())
     $('luck-yes').addEventListener('click', () => this.closeLuckshot(true))
     $('luck-no').addEventListener('click', () => this.closeLuckshot(false))
     $('restart').addEventListener('click', () => this.restart())
+    $('drop-ball').addEventListener('click', () => this.dropBall())
+    for (const stat of ['size', 'weight'] as const) {
+      const select = $<HTMLSelectElement>(`ball-${stat}`)
+      select.addEventListener('change', () => {
+        const value = Number(select.value)
+        if (!this.canDropBall() || this.activeBall.hits || ![2, 3, 4].includes(value)) return
+        this.activeBall[stat] = value
+        this.syncBallSize(this.activeBall)
+        this.updateHud()
+        this.persistSoloRun()
+      })
+    }
+    this.malletSelect.addEventListener('change', () => {
+      const player = this.identity.playerId
+      const kit = this.kitFor(player)
+      const kind = this.malletSelect.value
+      if (this.canDropBall() && (kind === 'default' || kind === 'special' || kind === 'tuned') && malletAvailable(kit, kind)) {
+        this.setKit(player, { ...kit, equipped: kind })
+      }
+      this.updateHud()
+    })
+    this.malletRepair.addEventListener('click', () => {
+      if (!this.canDropBall()) return
+      const player = this.identity.playerId
+      const kit = this.kitFor(player)
+      const repaired = repairMallet(kit)
+      if (kit === repaired) return
+      this.setKit(player, repaired)
+      this.event('Mallet repaired and tuned: +10% launch speed. Broken specials stay gone.')
+      this.updateHud()
+    })
+    $('contact-extra').addEventListener('click', () => this.chooseTouching(0))
+    $('contact-knockoff').addEventListener('click', () => this.chooseTouching(1))
     this.vectorsBtn.addEventListener('click', () => this.toggleVectors())
     this.styleBtn.addEventListener('click', () => this.cycleHittingStyle())
     this.partyBtn.addEventListener('click', () => this.cyclePartySize())
@@ -2108,6 +2298,50 @@ export class WemblyGame {
     if (!this.menuOpen) return
     this.menuOpen = false
     this.initTutorial()
+  }
+
+  startTuesday(): void {
+    if (!this.menuOpen) return
+    this.tuesday = true
+    this.startFromMenu()
+    this.updateHud()
+    this.event('Trickshots Tuesday: score for gates, equal-gate hits, Luckshots and distance.')
+  }
+
+  private canDropBall(): boolean {
+    return !this.shotInputCovered() && !this.shotInMotion && !this.striking && !this.charging && !this.won && !this.touchingChoice && !this.isPlayBlocked()
+  }
+
+  private dropBall(): void {
+    if (!this.canDropBall()) return
+    const ball = this.activeBall
+    const { x, z } = ball.mesh.position
+    const radius = this.ballRadius(ball)
+    const { width, depth } = this.course.bounds
+    let drop: { x: number; z: number } | undefined
+    for (let distance = 1; distance <= 8 && !drop; distance++) {
+      for (let i = 0; i < 16; i++) {
+        const angle = this.angle + i * Math.PI / 8
+        const px = x + Math.sin(angle) * distance
+        const pz = z + Math.cos(angle) * distance
+        if (Math.abs(px) > width / 2 - radius || Math.abs(pz) > depth / 2 - radius) continue
+        if (this.obstacles.some(o => Math.hypot(px - o.mesh.position.x, pz - o.mesh.position.z) < o.radius + radius)) continue
+        if (this.balls.some(b => b !== ball && b.playing && !b.eliminated && Math.hypot(px - b.mesh.position.x, pz - b.mesh.position.z) < this.ballRadius(b) + radius)) continue
+        drop = { x: px, z: pz }
+        break
+      }
+    }
+    if (!drop) { this.event('No clear lie within drop range.'); return }
+    ball.mesh.position.set(drop.x, groundY(drop.x, drop.z, this.course) + radius, drop.z)
+    ball.velocity.set(0, 0, 0)
+    ball.moving = false
+    ball.hits += 1
+    this.turns += 1
+    this.undoSnapshot = null
+    this.lastReplay = null
+    this.event(`${this.playerName(ball.playerId)} drops the ball: one penalty stroke. Play from the new lie.`)
+    this.updateHud()
+    this.persistSoloRun()
   }
 
   /** Title screen HOW TO PLAY: open the tutorial walkthrough over the menu. */
@@ -2332,6 +2566,7 @@ export class WemblyGame {
   }
 
   private openLuckshot(): void {
+    if (this.shotInputCovered() || this.charging || this.shotInMotion || this.striking || this.won || this.isPlayBlocked()) return
     const chance = this.luckChance()
     this.luckChanceEl.textContent = `${chance}%`
     this.d20El.textContent = '—'
@@ -2368,6 +2603,23 @@ export class WemblyGame {
       this.cancelCharge()
       return
     }
+    const player = this.identity.playerId
+    const kit = this.kitFor(player)
+    const risk = malletBreakRisk(this.chargeHeld, kit.equipped)
+    if (risk > 0 && Math.random() < risk) {
+      const replacement = breakMallet(kit, kit.carpenter ? 1 : Math.random())
+      this.setKit(player, replacement)
+      this.cancelCharge()
+      this.skillshotArmed = false
+      this.undoSnapshot = null
+      this.lastReplay = null
+      this.activeBall.hits += 1
+      this.turns += 1
+      this.endTurn()
+      this.event(`${MALLET_STATS[kit.equipped].label} mallet snapped. ${kit.equipped === 'special' ? 'Special lost permanently.' : 'Broken wood saved for repair.'} Default spare equipped. ${!kit.carpenter && replacement.carpenter ? 'Luckbox unlocked Carpenter!' : ''}`.trim())
+      this.persistSoloRun()
+      return
+    }
     this.chargeSource = null
     // A finished event's banner leaves on the next real shot.
     if (this.wrestling?.ended) {
@@ -2378,8 +2630,10 @@ export class WemblyGame {
     const luck = this.skillshotArmed
     this.skillshotArmed = false
     // Save the pre-shot state so U / UNDO can take the shot back (F2).
+    this.beginStrokeRecord(luck)
     const preShot = captureUndoState(this.liveUndoState())
-    this.undoSnapshot = preShot
+    this.undoSnapshot = this.tuesday ? null : preShot
+    this.activeBall.hits += 1
     this.turns += 1
     // One shared launch path (B10/B11): charge + handle + grass + tamper +
     // style, with all randomness injected as rolls. Style modifiers are
@@ -2402,8 +2656,9 @@ export class WemblyGame {
     const shotAngle = launch.shotAngle
     const powerMul = launch.powerMul
     const direction = new THREE.Vector3(launch.direction.x, 0, launch.direction.z).normalize()
-    const launchVelocity = new THREE.Vector3(direction.x * launch.rollSpeed, launch.vy, direction.z * launch.rollSpeed)
+    const launchVelocity = new THREE.Vector3(direction.x * launch.rollSpeed, launch.vy, direction.z * launch.rollSpeed).multiplyScalar(MALLET_STATS[kit.equipped].speed * Math.sqrt(3 / this.activeBall.weight))
     let shotNote = `${Math.round(charge * 100)}% power / ${Math.round(THREE.MathUtils.radToDeg(verticalAngle))}° launch / ${this.style.label}`
+    if (kit.equipped !== 'default') shotNote += ` / ${MALLET_STATS[kit.equipped].label} mallet`
     if (stacks > 0) {
       shotNote += ` / TAMPER x${stacks}: +${Math.round((powerMul - 1) * 100)}% power, ±${Math.round(THREE.MathUtils.radToDeg(spread))}° spread`
       this.wobble = Math.min(1, this.wobble + stacks * 0.03)
@@ -2411,7 +2666,11 @@ export class WemblyGame {
     if (this.style.physics.speedMul !== 1 || this.style.physics.extraSpreadRad > 0) {
       shotNote += ` / style ×${launch.styleSpeedMul.toFixed(2)}`
     }
-    if (luck) shotNote += ` / Luckshot ${this.resolveLuckshot(launchVelocity)}`
+    if (luck) {
+      const result = this.resolveLuckshot(launchVelocity)
+      if (this.strokeStart) this.strokeStart.luck = result === 'SUCCESS — clean contact' || result === 'CRITICAL HIT — lucky burst!'
+      shotNote += ` / Luckshot ${result}`
+    }
     // Save the shot record so B / REPLAY can play it again (F11).
     this.lastReplay = makeReplay(
       preShot,
@@ -2423,6 +2682,7 @@ export class WemblyGame {
     // Swing first: the mallet strikes the ball at STRIKE_CONTACT_DELAY, and the
     // physics impulse is applied then so the hit lines up with the animation.
     this.pendingVelocity = launchVelocity
+    if (this.tuesday) this.lastReplay = null
     this.pendingNote = shotNote
     const timing = styleTiming(this.style)
     this.strikeDuration = timing.duration
@@ -2465,14 +2725,15 @@ export class WemblyGame {
   /** Reset every player's ball to its start spot and give the course to player 0. */
   private resetBall(): void {
     this.cancelCharge()
-    const radius = CONFIG.player.ballRadius
     for (const [index, ball] of this.balls.entries()) {
       const spot = this.startSpot(index)
       ball.playing = index < this.partySize
       ball.mesh.visible = ball.playing
-      ball.mesh.position.set(spot.x, groundY(spot.x, spot.z, this.course) + radius, spot.z)
+      ball.mesh.position.set(spot.x, groundY(spot.x, spot.z, this.course) + this.ballRadius(ball), spot.z)
       ball.velocity.set(0, 0, 0)
       ball.cleared = 0
+      ball.hits = 0
+      ball.eliminated = false
       ball.finished = false
       ball.sitOut = 0
       ball.moving = false
@@ -2486,6 +2747,13 @@ export class WemblyGame {
     this.undoSnapshot = null
     this.lastReplay = null
     this.strokeKind = 'shot'
+    this.strokeStart = null
+    this.equalContact = null
+    this.bonusStrikes = 0
+    this.consorta = null
+    this.lavaLosses = []
+    this.spentContactGates.clear()
+    this.tuesdayStrikes.length = 0
     this.turns = 0
     this.piuha = 0
     this.pendingPiuha = 0
@@ -2502,6 +2770,13 @@ export class WemblyGame {
   }
 
   private restart(): void {
+    for (const event of this.parkEvents.values()) {
+      event.scenery?.removeFromParent()
+      event.fired = false
+    }
+    if (this.grassBeforeGeese !== null) this.grass = this.grassBeforeGeese
+    this.grassBeforeGeese = null
+    this.parkStatus.textContent = ''
     this.wrestling = null
     this.round = 1
     this.blockedWait = 0
@@ -2521,7 +2796,7 @@ export class WemblyGame {
     }
     this.resetBall()
     this.savedRun = null
-    clearSoloRun()
+    if (!this.tuesday) clearSoloRun()
     this.syncContinueButton()
     this.event('Wembly reset. The bicycle remains sacred.')
     this.luckModal.classList.add('hidden')
@@ -2541,8 +2816,8 @@ export class WemblyGame {
       }
     }
     if (this.charging) {
-      this.power = (this.power + dt / CONFIG.shot.chargeSeconds) % 2
-      if (this.power > 1) this.power = 2 - this.power
+      this.chargeHeld += dt
+      this.power = Math.min(CONFIG.shot.maxPower, this.chargeHeld / CONFIG.shot.chargeSeconds)
     }
     if (this.striking) {
       this.strikeTime += dt
@@ -2567,7 +2842,7 @@ export class WemblyGame {
 
   /**
    * One physics step for every moving ball. All balls respect the terrain,
-   * boundaries and obstacles, and balls knock each other (equal-mass contact).
+   * island boundaries and obstacles, and balls knock each other.
    * The stroke ends when every ball is at rest.
    */
   private updatePhysics(dt: number): void {
@@ -2577,11 +2852,12 @@ export class WemblyGame {
       if (ball.playing && ball.moving) this.stepBall(ball, dt)
     }
     this.resolveBallContacts()
+    for (const ball of this.balls) if (ball.playing && ball.moving) this.resolveLava(ball)
     let anyMoving = false
     for (const ball of this.balls) {
       if (!ball.playing || !ball.moving) continue
       this.resolveGateProgress(ball)
-      if (this.won) return
+      if (this.won || !this.shotInMotion) return
       const speed = ball.velocity.length()
       const settled = speed < CONFIG.shot.settleSpeed && Math.abs(ball.velocity.y) < CONFIG.shot.settleSpeed
       const timedOut = this.shotElapsed > CONFIG.shot.settleElapsed && speed < CONFIG.shot.settleFastSpeed
@@ -2592,7 +2868,8 @@ export class WemblyGame {
         anyMoving = true
       }
     }
-    if (anyMoving) return
+    // Let the swing finish before releasing input or handing off to another player.
+    if (anyMoving || this.striking) return
     this.shotInMotion = false
     this.wobble = Math.max(wobbleBase[this.wobbleMode], this.wobble - 0.025)
     if (this.strokeKind === 'shot') {
@@ -2600,14 +2877,30 @@ export class WemblyGame {
         this.currentGate < this.gates.length ? 'Ball settled. Adjust the line for the next gate.' : 'Find the finishing stick for the direct hit.',
       )
     }
+    const losses = this.lavaLosses.splice(0)
+    if (this.advanceFinishedTurn()) return
+    if (losses.length) {
+      const remaining = this.balls.filter(ball => ball.playing && !ball.eliminated)
+      if (!this.consorta && remaining.length <= 1) {
+        this.completeMatch(remaining, `${losses.join(', ')} hit lava. No equipment damaged.`)
+        return
+      }
+      if (this.activeBall.eliminated) {
+        this.recordStrike(this.round++)
+        this.endTurn()
+        this.event(`${losses.join(', ')} hit lava and are out. No equipment damaged. ${this.won ? this.eventEl.textContent : this.turnLine()}`)
+        return
+      }
+    }
     this.emitGameEvent('settle')
     this.onShotSettled()
+    if (losses.length) this.event(`${losses.join(', ')} hit lava and are out. No equipment damaged. ${this.eventEl.textContent}`)
   }
 
   /** Terrain, boundary and obstacle physics for one moving ball. */
   private stepBall(ball: RuntimeBall, dt: number): void {
     const { course } = this
-    const radius = CONFIG.player.ballRadius
+    const radius = this.ballRadius(ball)
     const p = ball.mesh.position
     const v = ball.velocity
     const onGround = p.y <= groundY(p.x, p.z, course) + radius + 0.04 && v.y <= 0.25
@@ -2632,35 +2925,45 @@ export class WemblyGame {
     }
     ball.mesh.rotation.x += v.z * dt * 2.6
     ball.mesh.rotation.z -= v.x * dt * 2.6
-    this.resolveBoundaries(ball)
-    this.resolveObstacles(ball)
+    if (!this.resolveLava(ball)) {
+      this.resolveObstacles(ball)
+      this.resolveLava(ball)
+    }
   }
 
   /** Ball-vs-ball contact for every pair, at least one of them moving. */
   private resolveBallContacts(): void {
-    const radius = CONFIG.player.ballRadius
     for (let i = 0; i < this.balls.length; i += 1) {
       for (let j = i + 1; j < this.balls.length; j += 1) {
         const a = this.balls[i]
         const b = this.balls[j]
-        if (!a.playing || !b.playing || (!a.moving && !b.moving)) continue
+        if (!a.playing || !b.playing || a.finished || b.finished || a.eliminated || b.eliminated || (!a.moving && !b.moving)) continue
         const ap = a.mesh.position
         const bp = b.mesh.position
         // A ball flying over another ball does not touch it.
-        if (Math.abs(ap.y - bp.y) > 2 * radius) continue
+        const radiusA = this.ballRadius(a), radiusB = this.ballRadius(b)
+        const dy = ap.y - bp.y
+        if (Math.abs(dy) >= radiusA + radiusB) continue
         const closing = Math.hypot(a.velocity.x - b.velocity.x, a.velocity.z - b.velocity.z)
         const hit = resolveBallCollision(
           { position: { x: ap.x, z: ap.z }, velocity: { x: a.velocity.x, z: a.velocity.z } },
           { position: { x: bp.x, z: bp.z }, velocity: { x: b.velocity.x, z: b.velocity.z } },
-          radius,
+          radiusA, TOUCHING.restitution,
+          { radiusA: Math.sqrt((radiusA + radiusB) ** 2 - dy ** 2) - radiusB, radiusB, massA: a.weight, massB: b.weight },
         )
         if (!hit.hit) continue
+        if (this.strokeKind === 'shot' && this.strokeStart && !this.equalContact && closing > .025 && a.cleared === b.cleared) {
+          const rival = a === this.activeBall && a.moving ? b : b === this.activeBall && b.moving ? a : null
+          if (rival && !rival.finished && this.canEarnContactBonus(this.activeBall.playerId, a.cleared)) {
+            this.equalContact = { partnerId: rival.playerId, gates: a.cleared }
+          }
+        }
         ap.x = hit.a.position.x
         ap.z = hit.a.position.z
         bp.x = hit.b.position.x
         bp.z = hit.b.position.z
-        ap.y = groundY(ap.x, ap.z, this.course) + radius
-        bp.y = groundY(bp.x, bp.z, this.course) + radius
+        ap.y = groundY(ap.x, ap.z, this.course) + radiusA
+        bp.y = groundY(bp.x, bp.z, this.course) + radiusB
         a.velocity.x = hit.a.velocity.x
         a.velocity.z = hit.a.velocity.z
         b.velocity.x = hit.b.velocity.x
@@ -2678,23 +2981,22 @@ export class WemblyGame {
     }
   }
 
-  private resolveBoundaries(ball: RuntimeBall): void {
-    const limitX = this.course.bounds.width / 2 - 0.3
-    const limitZ = this.course.bounds.depth / 2 - 0.3
-    const p = ball.mesh.position
-    const v = ball.velocity
-    if (Math.abs(p.x) > limitX) {
-      p.x = THREE.MathUtils.clamp(p.x, -limitX, limitX)
-      v.x *= -0.55
-    }
-    if (Math.abs(p.z) > limitZ) {
-      p.z = THREE.MathUtils.clamp(p.z, -limitZ, limitZ)
-      v.z *= -0.55
-    }
+  private resolveLava(ball: RuntimeBall): boolean {
+    const { x, z } = ball.mesh.position
+    const r = this.ballRadius(ball)
+    if (Math.abs(x) + r < this.course.bounds.width / 2 && Math.abs(z) + r < this.course.bounds.depth / 2) return false
+    ball.eliminated = true
+    ball.mesh.visible = false
+    ball.moving = false
+    ball.velocity.set(0, 0, 0)
+    this.undoSnapshot = null
+    this.lastReplay = null
+    this.lavaLosses.push(this.playerName(ball.playerId))
+    return true
   }
 
   private resolveObstacles(ball: RuntimeBall): void {
-    const radius = CONFIG.player.ballRadius
+    const radius = this.ballRadius(ball)
     const p = ball.mesh.position
     const v = ball.velocity
     for (const obstacle of this.obstacles) {
@@ -2749,35 +3051,47 @@ export class WemblyGame {
       }
       this.updateHud()
     }
-    if (ball.cleared >= this.gates.length && p.distanceTo(this.finish) < 1) this.finishBall(ball)
+    if (ball.cleared >= this.gates.length && Math.hypot(p.x - this.finish.x, p.z - this.finish.z) < 1 &&
+      p.y <= groundY(p.x, p.z, this.course) + this.ballRadius(ball) + 1) this.finishBall(ball)
   }
 
-  /** A ball reaches the finish stick: the match ends (a blasted ball scores a home run). */
   private finishBall(ball: RuntimeBall): void {
     if (this.won || ball.finished) return
-    const radius = CONFIG.player.ballRadius
     ball.finished = true
-    this.won = true
-    this.winnerId = ball.playerId
-    for (const other of this.balls) {
-      other.moving = false
-      other.velocity.set(0, 0, 0)
-      other.mesh.position.y = groundY(other.mesh.position.x, other.mesh.position.z, this.course) + radius
+    ball.moving = false
+    ball.velocity.set(0, 0, 0)
+    if (!this.consorta) {
+      this.consorta = this.balls.slice(0, this.partySize).flatMap((b, i) =>
+        i > this.activeIndex && !b.eliminated && !b.finished ? [i] : [])
     }
+    this.undoSnapshot = null
+    this.lastReplay = null
+  }
+
+  private advanceFinishedTurn(): boolean {
+    if (!this.activeBall.finished) return false
+    this.recordStrike(this.round++)
+    this.endTurn()
+    return true
+  }
+
+  private completeMatch(candidates: RuntimeBall[], prefix = ''): void {
+    const ranked = [...candidates].sort((a, b) => a.hits - b.hits)
+    const winner = ranked[0] && ranked[0].hits !== ranked[1]?.hits ? ranked[0] : null
+    this.won = true
+    this.winnerId = winner?.playerId ?? null
     this.shotInMotion = false
-    this.touchingChoice = null
-    const name = this.playerName(ball.playerId)
-    const homeRun = ball.playerId !== this.activeBall.playerId
-    this.event(
-      homeRun
-        ? `HOME RUN! ${name}'s ball is blasted all the way to the finish stick and wins!`
-        : `WEMBLY COMPLETE in ${this.turns} turns. Direct stick hit!`,
-    )
+    this.hideHandoff()
+    if (winner) this.tuesdayWins.set(winner.playerId, (this.tuesdayWins.get(winner.playerId) ?? 0) + 1)
+    const result = winner ? `${this.playerName(winner.playerId)} wins with ${winner.hits} hits.`
+      : ranked.length ? `Tie at ${ranked[0].hits} hits — no outright winner.` : 'No winner.'
+    this.event(`${prefix} ${result}`.trim())
     this.status.textContent = 'COURSE COMPLETE'
     this.status.classList.add('win')
-    clearSoloRun()
+    if (!this.tuesday) clearSoloRun()
     this.savedRun = null
     this.syncContinueButton()
+    this.updateHud()
     this.emitGameEvent('win')
   }
 
@@ -2843,8 +3157,8 @@ export class WemblyGame {
     this.launchArrow.position.copy(end)
     this.launchArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize())
     // Ballistic preview from the ball's rest surface, using the same launch math as the shot.
-    const surfaceY = groundY(start.x, start.z, this.course) + CONFIG.player.ballRadius
-    const speed = previewSpeed(Math.max(this.power, CONFIG.shot.minPower), CONFIG.shot.baseSpeed, CONFIG.shot.speedPerPower)
+    const surfaceY = groundY(start.x, start.z, this.course) + this.ballRadius(this.activeBall)
+    const speed = previewSpeed(Math.max(this.power, CONFIG.shot.minPower), CONFIG.shot.baseSpeed, CONFIG.shot.speedPerPower) * MALLET_STATS[this.kitFor(this.identity.playerId).equipped].speed * Math.sqrt(3 / this.activeBall.weight)
     const arc = trajectoryPoints({ speed, launchRad: launch, gravity: CONFIG.player.gravity })
     const points = arc.map(
       point => new THREE.Vector3(start.x + direction.x * point.x, surfaceY + point.y, start.z + direction.z * point.x),
@@ -2950,9 +3264,10 @@ export class WemblyGame {
         const medicating = ball.sitOut > 0
         const tags =
           (turn ? '<em class="turn">TURN</em>' : '') +
+          (ball.eliminated ? '<em class="medic">LAVA OUT</em>' : '') +
           (medicating ? '<em class="medic" title="Urgent medicating: misses the next turn">MEDICATING</em>' : '')
         const colour = cssColor(playerColor(ball.playerId, colourMode()))
-        return `<li class="score-row${turn ? ' active' : ''}" data-player-id="${ball.playerId}" data-turn="${turn}" data-medicating="${medicating}" style="--player:${colour}"><span class="score-dot"></span><span class="score-name">${player?.name ?? ball.playerId}</span><span class="score-gates" title="Gates passed">${Math.min(ball.cleared, this.gates.length)} / ${this.gates.length}</span>${tags}</li>`
+        return `<li class="score-row${turn ? ' active' : ''}" data-player-id="${ball.playerId}" data-turn="${turn}" data-medicating="${medicating}" style="--player:${colour}"><span class="score-dot"></span><span class="score-name">${player?.name ?? ball.playerId}</span><span class="score-gates" title="Gates passed">${Math.min(ball.cleared, this.gates.length)} / ${this.gates.length} · ${ball.hits} hits</span>${tags}</li>`
       })
       .join('')
   }
@@ -2966,6 +3281,28 @@ export class WemblyGame {
       this.scoreSig = sig
       this.renderScoreboard()
     }
+    $<HTMLButtonElement>('drop-ball').disabled = !this.canDropBall()
+    for (const stat of ['size', 'weight'] as const) {
+      const select = $<HTMLSelectElement>(`ball-${stat}`)
+      select.disabled = !this.canDropBall() || this.activeBall.hits > 0
+      if (select.value !== String(this.activeBall[stat])) select.value = String(this.activeBall[stat])
+    }
+    $('contact-actions').classList.toggle('hidden', !this.touchingChoice)
+    const strikeBoardSig = [this.tuesday, this.partySize, this.tuesdayStrikes.length, ...this.tuesdayWins.values()].join('|')
+    if (strikeBoardSig !== this.strikeBoardSig) {
+      this.strikeBoardSig = strikeBoardSig
+      $('tuesday-board').classList.remove('hidden')
+      $('strike-board-title').textContent = this.tuesday ? 'TRICKSHOTS TUESDAY' : 'STRIKE LEADERBOARD'
+      const { rows, crown, thirdEye } = trickshotStandings(this.tuesdayStrikes, this.tuesdayWins, this.balls.slice(0, this.partySize).map(b => b.playerId))
+      const last = this.tuesdayStrikes[this.tuesdayStrikes.length - 1]
+      $('tuesday-last').textContent = last ? `Round ${last.round} strike: ${this.playerName(last.playerId)} · ${last.points} pts` : 'No strikes recorded yet.'
+      $('strike-history').replaceChildren(...this.tuesdayStrikes.map(strike => {
+        const item = document.createElement('li')
+        item.textContent = `Round ${strike.round}: ${this.playerName(strike.playerId)} · ${strike.points} pts`
+        return item
+      }))
+      $('tuesday-leaders').textContent = rows.map(row => `${this.playerName(row.id)}: ${row.points} pts, ${row.wins} wins${row.id === crown ? ' [CARDBOARD CROWN]' : ''}${row.id === thirdEye?.playerId ? ' [THIRD EYE]' : ''}`).join(' · ')
+    }
     this.turnsEl.textContent = String(this.turns)
     this.partyBtn.textContent = partyHint(this.partySize, keyLabel(boundKey('party')), touchControlsShown())
     this.gateEl.textContent = this.currentGate < this.gates.length ? `${this.currentGate + 1} / ${this.gates.length}` : 'FINISH'
@@ -2974,6 +3311,21 @@ export class WemblyGame {
     this.angleEl.textContent = `${Math.round(THREE.MathUtils.radToDeg(this.angle))}°`
     this.heightEl.textContent = `${this.handleHeight.toFixed(2)} m`
     this.launchEl.textContent = `${Math.round(THREE.MathUtils.radToDeg(launchAngleRad(this.handleHeight)))}°`
+    this.luckshotBtn.disabled = this.shotInputCovered() || this.charging || this.shotInMotion || this.striking || this.won || this.isPlayBlocked()
+    this.luckshotBtn.setAttribute('aria-pressed', String(this.skillshotArmed))
+    const kit = this.kitFor(this.identity.playerId)
+    const canUseWorkshop = this.canDropBall()
+    this.malletSelect.disabled = !canUseWorkshop
+    if (this.malletSelect.value !== kit.equipped) this.malletSelect.value = kit.equipped
+    this.malletSelect.options[1].disabled = !kit.special
+    this.malletSelect.options[2].disabled = !kit.tuned
+    this.malletRepair.disabled = !canUseWorkshop || !kit.carpenter || !kit.scrap || kit.tuned
+    const kitText = `${kit.carpenter ? 'Carpenter unlocked' : 'Carpenter locked'} · ${kit.special ? 'Special available' : 'Special destroyed'}${kit.scrap ? ' · Broken wood saved' : ''}`
+    if (this.malletStatus.textContent !== kitText) this.malletStatus.textContent = kitText
+    const risk = this.charging ? Math.round(100 * malletBreakRisk(this.chargeHeld, kit.equipped)) : 0
+    const riskText = risk ? `OVERCHARGE · ${risk}% break risk` : ''
+    if (this.malletRisk.textContent !== riskText) this.malletRisk.textContent = riskText
+    this.powerFill.classList.toggle('overcharged', risk > 0)
     this.powerFill.style.width = `${this.power * 100}%`
     this.tamperFill.style.width = `${(clampTamper(this.tamper) / TAMPER.max) * 100}%`
     this.tamperCount.textContent = `x${clampTamper(this.tamper)}`

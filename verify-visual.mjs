@@ -238,6 +238,7 @@ const VIEWS = [
       const finished = await page.evaluate(() => window.__wembly.debugParty.finish())
       if (!finished) throw new Error('finish hook refused')
       await page.waitForFunction(() => window.__wembly.debugState().won === true, null, { timeout: 10_000 })
+      await page.getByText('COURSE COMPLETE', { exact: true }).waitFor({ timeout: 10_000 })
       await prepareShot(page)
       return page
     },

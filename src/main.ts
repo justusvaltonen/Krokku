@@ -93,6 +93,21 @@ if (mode === 'editor') {
   document.getElementById('menu-highlights')?.addEventListener('click', () => game.openHighlights())
   document.getElementById('menu-how')?.addEventListener('click', () => game.openHowToPlay())
   document.getElementById('menu-editor')?.addEventListener('click', openEditor)
+  const kiwa = document.querySelector<HTMLDialogElement>('#kiwa')!
+  const sidegames = document.querySelector<HTMLDialogElement>('#sidegames')!
+  document.getElementById('menu-kiwa')?.addEventListener('click', () => {
+    const soldOut = new Date().getDate() % 3 === 0
+    document.getElementById('kiwa-stock')!.textContent = soldOut
+      ? 'Out of stock. The punks cleaned out the shelves after Kick the Granny 3000 ran out of resources.'
+      : 'In stock: practice balls and mallet grips. This shelf is a preview; checkout is not available.'
+    kiwa.showModal()
+  })
+  document.getElementById('menu-sidegames')?.addEventListener('click', () => sidegames.showModal())
+  document.getElementById('start-tuesday')?.addEventListener('click', () => {
+    sidegames.close()
+    menu?.classList.add('hidden')
+    game.startTuesday()
+  })
 
   // A password reset link opens the account form directly, without the title screen.
   if (resetLink) {
